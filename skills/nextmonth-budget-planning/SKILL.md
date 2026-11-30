@@ -7,7 +7,7 @@ description: >
   계획 목록에서 골라, 기준 달 실적 · 예산안 제안 · 피드백 반영 배분을 비교하는 HTML 보고서를 직접 작성하고, 채팅에는 표 없이 그 예산안에 대한
   의견을 붙인다. 사용자 피드백을 확인받아 반영하고 되돌린다.
 metadata:
-  version: "4.7.0"
+  version: "4.7.1"
 ---
 
 > ⚡ **thinking 지침**: thinking은 최대한 짧게 유지한다. 조건 확인 → MCP 호출 → 계산 → HTML 작성 → 의견을 담은 완료 메시지 순서로 진행한다.
@@ -370,7 +370,7 @@ A 를 거치지 않았고 이 대화에서 다루던 계획도 없으면 볼 계
 
 - **매체별 예산 효율 분석**("이 매체에 더 쓰면 효과가 있어?", "왜 이렇게 배분했어?"): `get_media_mix_reward_curves(brand_name, plan_id, media)`.
   하루 비용(`cost`)에 따라 비용 대비 효과(`mean`)가 어떻게 바뀌는지, 95% 신뢰 구간(`ci95_low`~`ci95_high`)이 얼마나 넓은지,
-  `mean` · `observed` · 신뢰 구간은 성과 ÷ 비용이므로, 답변과 차트 모두 `get_media_mix_plan` 의 `efficiency` 로 「표에 넣을 값」과 같게 바꿔 쓴다
+  `mean` · `observed` · 신뢰 구간은 성과 ÷ 비용이므로, 답변과 차트 모두 「표에 넣을 값」에서 정한 `efficiency` 로 표와 같게 바꿔 쓴다
   (CPC · `{지표}당 비용` 은 역수, CPM 은 역수 × 1000, ROAS 는 × 100. 역수로 바꾸면 신뢰 구간의 아래 · 위가 뒤바뀐다).
   역수로 바꿀 때 `mean` 이 0 이하인 점과 효율이 0 이하인 `observed` 점(성과가 없던 날)은 역수 축에서 빼고(무한대 · 음수가 되지 않게),
   성과가 없던 날이 있었다는 사실은 따로 말한다. 신뢰 구간 끝이 0 이하면(서버가 하한을 0에서 자른다) 점은 남기고 그 끝을 "상한 없음"으로 다뤄,
@@ -400,6 +400,9 @@ A 를 거치지 않았고 이 대화에서 다루던 계획도 없으면 볼 계
   증감 · 비율 · 배분율은 반올림하기 전 값으로 계산한다.
 - **비용**: `₩` + 천 단위 쉼표, 정수.
 - **성과 · 효율**: 성과 칸은 `outcome_unit` 으로, 효율 열 이름과 효율 칸은 응답 최상위의 `efficiency` 로 가른다. `{지표}` 는 `request.outcome_metric` 이다.
+  단, `request.cost_metric` 이 `광고비` · `cost` 가운데 하나이면 응답의 `efficiency` 값(`null` · 키 없음 포함)과 관계없이
+  `request.outcome_metric` 이 `클릭` · `클릭수` · `clicks` 면 `"CPC"`, `노출` · `노출수` · `impressions` 면 `"CPM"` 으로 보고 아래 표를 따른다.
+  이 문서에서 `efficiency` 라고 하면 이 규칙을 거친 값이다. 이때 `{지표} ÷ 비용` 이라고 쓰지 않는다.
   `outcome_per_cost` 가 없으면 효율 칸은 `–`. 역수로 쓰는 효율(CPC · CPM · `{지표}당 비용`)은 `outcome_per_cost` 가 0 이어도 `–`.
 
   | `efficiency` | 효율 열 이름 | 효율 칸 |
@@ -439,7 +442,7 @@ A 를 거치지 않았고 이 대화에서 다루던 계획도 없으면 볼 계
 - **요약 수치 4개**(합계 행 기준):
   1. `{제안 달 M}월 예산 합계` — 최종 배분 합계 비용. 아래 줄 `목표 ₩{target_budget} (Net)`, 그 합계가 목표의 99.5% 미만이면 `{합계 ÷ 목표 × 100, 소수 첫째}% 배분` 도.
   2. `{제안 달 M}월 예상 {지표}` — 최종 배분 합계 성과. 아래 줄: 피드백 반영 배분이면 예산안 제안 대비 증감(표와 같은 규칙)과 `예산안 제안 대비`, 아니면 `모델 예측치`.
-  3. `{기준 달 M}월 현재까지의 {효율 열 이름}` — 실적 합계 효율. 아래 줄 `비용 ₩{실적 합계 비용}`.
+  3. `{실적 이름에서 끝의 "실적"을 뺀 부분} {효율 열 이름}`(예: `11월 26일까지의 CPM`) — 실적 합계 효율. 아래 줄 `비용 ₩{실적 합계 비용}`.
   4. `{제안 달 M}월 예상 {효율 열 이름}` — 최종 배분 합계 효율. 아래 줄에 기준 달 실적 대비 증감과 `{실적 이름} 대비`. 증감을 쓸 수 없으면 둘 다 뺀다.
   기준 달 → 제안 달 순서로 읽히도록 3 · 4 를 이 순서로 놓는다.
 - **계획 조건**: 목표 예산 `₩{target_budget}` + `VAT 제외 Net`, 지표 `{cost_metric} · {outcome_metric}`,
@@ -493,7 +496,7 @@ tr.total td{font-weight:700;background:#fafbfc;border-top:1px solid #dcdfe4;bord
 <div class="kpis">
 <div class="kpi"><div class="k-label">{제안 달 M}월 예산 합계</div><div class="k-value">{₩최종 합계}</div><div class="k-sub"><span>목표 {₩목표} (Net)</span><span>{n.n}% 배분</span></div></div>
 <div class="kpi"><div class="k-label">{제안 달 M}월 예상 {지표}</div><div class="k-value">{최종 합계 성과}</div><div class="k-sub"><span class="{up|down}">{▲|▼} {n.n}%</span><span>예산안 제안 대비</span></div></div>
-<div class="kpi"><div class="k-label">{기준 달 M}월 현재까지의 {효율 열 이름}</div><div class="k-value">{실적 합계 효율}</div><div class="k-sub"><span>비용 {₩실적 합계}</span></div></div>
+<div class="kpi"><div class="k-label">{실적 이름에서 끝의 "실적"을 뺀 부분} {효율 열 이름}</div><div class="k-value">{실적 합계 효율}</div><div class="k-sub"><span>비용 {₩실적 합계}</span></div></div>
 <div class="kpi"><div class="k-label">{제안 달 M}월 예상 {효율 열 이름}</div><div class="k-value">{최종 합계 효율}</div><div class="k-sub"><span class="{up|down}">{▲|▼} {n.n}%</span><span>{실적 이름} 대비</span></div></div>
 </div>
 <section class="card"><div class="card-head"><h2>매체별 요약</h2><span class="note">비용은 VAT 제외 Net 기준입니다.</span></div>
@@ -527,7 +530,7 @@ tr.total td{font-weight:700;background:#fafbfc;border-top:1px solid #dcdfe4;bord
 {브랜드명} 다음 달 예산 계획({제안 달 YYYY년 M월}) 보고서 생성 완료.
 보고서: {저장한 HTML 파일의 절대 경로}
 
-상기 미디어믹스 제안은 라이트하우스 머신러닝 모델의 예측 데이터를 기반으로 요약한 결과물입니다. 이어서 해당 결과에 대한 AI 에이전트의 평가를 덧붙입니다.
+상기 미디어믹스 제안은 라이트하우스 머신러닝 모델의 예측 데이터를 기반으로 요약한 결과물입니다. 이어서 해당 결과에 대한 Claude의 평가를 덧붙입니다.
 
 {총평 한두 문장}
 
@@ -620,7 +623,7 @@ tr.total td{font-weight:700;background:#fafbfc;border-top:1px solid #dcdfe4;bord
 다형식품 다음 달 예산 계획(2026년 12월) 보고서 생성 완료.
 보고서: /Users/me/Downloads/laighthouse-reports/다형식품_media-mix_2026-12_1a2b3c4d_v0_filled.html
 
-상기 미디어믹스 제안은 라이트하우스 머신러닝 모델의 예측 데이터를 기반으로 요약한 결과물입니다. 이어서 해당 결과에 대한 AI 에이전트의 평가를 덧붙입니다.
+상기 미디어믹스 제안은 라이트하우스 머신러닝 모델의 예측 데이터를 기반으로 요약한 결과물입니다. 이어서 해당 결과에 대한 Claude의 평가를 덧붙입니다.
 
 큰 틀은 합리적이지만, NVGFA_DISPLAY 배분이 가장 불안합니다.
 
