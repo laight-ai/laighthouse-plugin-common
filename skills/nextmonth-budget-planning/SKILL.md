@@ -7,7 +7,7 @@ description: >
   계획 목록에서 골라, 기준 달 실적 · 예산안 제안 · 피드백 반영 배분을 비교하는 HTML 보고서를 직접 작성하고, 채팅에는 표 없이 그 예산안에 대한
   의견을 붙인다. 사용자 피드백을 확인받아 반영하고 되돌린다.
 metadata:
-  version: "4.7.1"
+  version: "4.7.2"
 ---
 
 > ⚡ **thinking 지침**: thinking은 최대한 짧게 유지한다. 조건 확인 → MCP 호출 → 계산 → HTML 작성 → 의견을 담은 완료 메시지 순서로 진행한다.
@@ -424,7 +424,7 @@ A 를 거치지 않았고 이 대화에서 다루던 계획도 없으면 볼 계
 
 - **열 머리글**: 첫 줄은 `매체`(두 줄 차지) · `{실적 이름}`(4열) · `{제안 달 M}월 예산안 제안`(4열) · `피드백 반영 배분`(4열).
   둘째 줄은 실적 쪽 `비용` · `비율` · `{지표}` · `{효율 열 이름}`, 배분 쪽마다 `비용` · `비율` · `예상 {지표}` · `{효율 열 이름}`.
-- **비율**: 묶음마다 비용 바로 오른쪽 칸에 `{그 묶음 비용 ÷ 그 묶음 합계 비용 × 100}%`(소수 첫째 자리)를 쓴다. 합계 행은 `100.0%`.
+- **비율**: 묶음마다 비용 바로 오른쪽 칸에 `{그 묶음 비용 ÷ 그 묶음 합계 비용 × 100}%`(소수 첫째 자리)를 쓴다. 합계 행은 `100.0%`. 비율 머리글과 칸에는 `share` 클래스를 붙여 옅은 노랑 배경을 깐다.
   묶음 합계 비용이 0 이거나 비용 칸이 `–` 면 `–`. 비용 칸 안에 비중 줄을 따로 넣지 않는다.
 - **증감**: 값 아래 줄에 비교 대상 대비 증감을 쓴다. 매체 행과 합계 행이 같다.
   - 예산안 제안 묶음은 **효율 칸에만** 같은 행의 기준 달 실적 대비 증감을 쓴다. 비용 · 비율 · 예상 성과 칸에는 쓰지 않는다 — 실적은 기준 달
@@ -489,6 +489,7 @@ td{border-bottom:1px solid #eef0f3;padding:7px 12px;vertical-align:middle}td:fir
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:8px}.media{font-weight:600}
 .sub{font-size:12px;color:#6b7683}.up{color:#c93b3b;font-weight:600}.down{color:#2e5bd8;font-weight:600}
 tr.total td{font-weight:700;background:#fafbfc;border-top:1px solid #dcdfe4;border-bottom:0}
+.share{background:#fffbea}tr.total td.share{background:#fff3c4}
 </style></head><body><div class="page">
 <div class="head"><h1>{제안 달 YYYY년 M월} 예산 계획</h1><span class="badge">완료</span><span class="badge fb">피드백 {N}개 반영</span></div>
 <dl><dt>목표 예산</dt><dd>{₩목표} <span class="sub">VAT 제외 Net</span></dd>
@@ -502,18 +503,18 @@ tr.total td{font-weight:700;background:#fafbfc;border-top:1px solid #dcdfe4;bord
 <section class="card"><div class="card-head"><h2>매체별 요약</h2><span class="note">비용은 VAT 제외 Net 기준입니다.</span></div>
 <div class="wrap"><table><thead>
 <tr><th rowspan="2">매체</th><th colspan="4" class="grp g">{실적 이름}</th><th colspan="4" class="grp g">{제안 달 M}월 예산안 제안</th><th colspan="4" class="grp g">피드백 반영 배분</th></tr>
-<tr><th class="num g">비용</th><th class="num">비율</th><th class="num">{지표}</th><th class="num">{효율 열 이름}</th>
-<th class="num g">비용</th><th class="num">비율</th><th class="num">예상 {지표}</th><th class="num">{효율 열 이름}</th>
-<th class="num g">비용</th><th class="num">비율</th><th class="num">예상 {지표}</th><th class="num">{효율 열 이름}</th></tr>
+<tr><th class="num g">비용</th><th class="num share">비율</th><th class="num">{지표}</th><th class="num">{효율 열 이름}</th>
+<th class="num g">비용</th><th class="num share">비율</th><th class="num">예상 {지표}</th><th class="num">{효율 열 이름}</th>
+<th class="num g">비용</th><th class="num share">비율</th><th class="num">예상 {지표}</th><th class="num">{효율 열 이름}</th></tr>
 </thead><tbody>
 <tr><td><span class="dot" style="background:{매체 색}"></span><span class="media">{매체}</span></td>
-<td class="num g">{실적 비용}</td><td class="num">{n.n}%</td><td class="num">{실적 성과}</td><td class="num">{실적 효율}</td>
-<td class="num g">{제안 비용}</td><td class="num">{n.n}%</td><td class="num">{제안 성과}</td><td class="num">{제안 효율}<div class="sub down">▼ {n.n}%</div></td>
-<td class="num g">{피드백 비용}<div class="sub up">▲ {n.n}%</div></td><td class="num">{n.n}%</td>
+<td class="num g">{실적 비용}</td><td class="num share">{n.n}%</td><td class="num">{실적 성과}</td><td class="num">{실적 효율}</td>
+<td class="num g">{제안 비용}</td><td class="num share">{n.n}%</td><td class="num">{제안 성과}</td><td class="num">{제안 효율}<div class="sub down">▼ {n.n}%</div></td>
+<td class="num g">{피드백 비용}<div class="sub up">▲ {n.n}%</div></td><td class="num share">{n.n}%</td>
 <td class="num">{피드백 성과}<div class="sub down">▼ {n.n}%</div></td><td class="num">{피드백 효율}<div class="sub">0.0%</div></td></tr>
-<tr class="total"><td>합계</td><td class="num g">{실적 합계 비용}</td><td class="num">100.0%</td><td class="num">{실적 합계 성과}</td><td class="num">{실적 합계 효율}</td>
-<td class="num g">{제안 합계 비용}</td><td class="num">100.0%</td><td class="num">{제안 합계 성과}</td><td class="num">{제안 합계 효율}<div class="sub up">▲ {n.n}%</div></td>
-<td class="num g">{피드백 합계 비용}<div class="sub">0.0%</div></td><td class="num">100.0%</td><td class="num">{피드백 합계 성과}<div class="sub down">▼ {n.n}%</div></td><td class="num">{피드백 합계 효율}<div class="sub down">▼ {n.n}%</div></td></tr>
+<tr class="total"><td>합계</td><td class="num g">{실적 합계 비용}</td><td class="num share">100.0%</td><td class="num">{실적 합계 성과}</td><td class="num">{실적 합계 효율}</td>
+<td class="num g">{제안 합계 비용}</td><td class="num share">100.0%</td><td class="num">{제안 합계 성과}</td><td class="num">{제안 합계 효율}<div class="sub up">▲ {n.n}%</div></td>
+<td class="num g">{피드백 합계 비용}<div class="sub">0.0%</div></td><td class="num share">100.0%</td><td class="num">{피드백 합계 성과}<div class="sub down">▼ {n.n}%</div></td><td class="num">{피드백 합계 효율}<div class="sub down">▼ {n.n}%</div></td></tr>
 </tbody></table></div></section>
 <section class="card"><div class="card-head"><h2>반영한 피드백</h2><span class="note">금액은 하루 기준입니다.</span></div>
 <div class="wrap"><table><thead>
