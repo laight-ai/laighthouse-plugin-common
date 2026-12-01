@@ -348,9 +348,15 @@ def render(brand, data):
 
 
 def load(text):
+    """응답 JSON. 호스트가 파일로 남긴 응답처럼 {"result": …} 래퍼나 [{"type": "text", "text": …}] 블록에 싸여 있으면 벗긴다."""
     data = json.loads(text)
-    if isinstance(data, dict) and set(data) == {"result"}:   # MCP 래퍼를 그대로 붙여 넣은 경우
-        data = data["result"]
+    for _ in range(3):
+        if isinstance(data, dict) and set(data) == {"result"}:
+            data = data["result"]
+        elif isinstance(data, list) and data and all(isinstance(b, dict) and "text" in b for b in data):
+            data = "\n".join(b["text"] for b in data)
+        else:
+            break
         if isinstance(data, str):
             data = json.loads(data)
     return data
@@ -367,7 +373,7 @@ def main(argv=None):
             with open(a.json, encoding="utf-8") as f:
                 text = f.read()
         else:
-            text = sys.stdin.read()
+            text = sys.stdin.buffer.read().decode("utf-8")   # Windows 기본 인코딩(cp949)으로 읽지 않는다
         data = load(text)
     except (OSError, ValueError) as exc:
         print(f"get_media_mix_plan 응답을 JSON 으로 읽지 못했다: {exc}", file=sys.stderr)
@@ -379,8 +385,8 @@ def main(argv=None):
     safe = re.sub(r'[\\/:*?"<>| ]', "_", a.brand)
     name = (f"{safe}_media-mix_{data['request']['target_month']}_{str(data.get('plan_id') or '')[:8]}"
             f"_v{data.get('result_revision')}{'_filled' if data.get('fill_remainder') else ''}.html")
-    out = a.out or os.path.join(os.path.expanduser("~"), "Downloads", "laighthouse-reports", name)
-    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    out = os.path.abspath(os.path.expanduser(a.out or os.path.join("~", "Downloads", "laighthouse-reports", name)))
+    os.makedirs(os.path.dirname(out), exist_ok=True)
     with open(out, "w", encoding="utf-8") as f:
         f.write(page)
     print(json.dumps({"out": out.replace("\\", "/"), "efficiency": Fmt(data).label, "actual": actual_name(data)},

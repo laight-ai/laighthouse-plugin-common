@@ -132,3 +132,25 @@ def test_names_are_escaped(tmp_path):
 def test_plan_without_summary_is_refused(tmp_path):
     proc, page = build(tmp_path, {**plan([]), "summary": None})
     assert proc.returncode == 2 and "summary" in proc.stderr and page is None
+
+
+def test_reads_spilled_block_file_and_reports_absolute_path(tmp_path):
+    # 호스트가 큰 응답을 [{"type": "text", "text": …}] 블록으로 파일에 남긴 경우. 상대 --out 도 절대 경로로 알린다
+    data = plan([same("가", cell(1, 1), cell(1, 1)), same("*", cell(1, 1), cell(1, 1))])
+    spilled = tmp_path / "spilled.json"
+    spilled.write_text(json.dumps([{"type": "text", "text": json.dumps(data, ensure_ascii=False)}]), encoding="utf-8")
+    proc = subprocess.run([sys.executable, SCRIPT, "--brand", "브랜드", "--json", str(spilled), "--out", "rel/r.html"],
+                          cwd=tmp_path, capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout)["out"] == str(tmp_path / "rel" / "r.html").replace("\\", "/")
+
+
+def test_stdin_is_utf8_regardless_of_locale(tmp_path):
+    # Windows(cp949)처럼 기본 인코딩이 UTF-8 이 아니어도 한글 응답을 읽는다
+    data = plan([same("네이버", cell(1, 1), cell(1, 1)), same("*", cell(1, 1), cell(1, 1))])
+    out = tmp_path / "r.html"
+    proc = subprocess.run([sys.executable, SCRIPT, "--brand", "브랜드", "--out", str(out)],
+                          input=json.dumps(data, ensure_ascii=False).encode("utf-8"), capture_output=True,
+                          env={**os.environ, "PYTHONIOENCODING": "cp949", "PYTHONUTF8": "0"})
+    assert proc.returncode == 0, proc.stderr.decode("utf-8", "replace")
+    assert ">네이버<" in out.read_text(encoding="utf-8")
