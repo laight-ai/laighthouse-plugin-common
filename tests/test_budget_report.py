@@ -146,11 +146,12 @@ def test_reads_spilled_block_file_and_reports_absolute_path(tmp_path):
 
 
 def test_stdin_is_utf8_regardless_of_locale(tmp_path):
-    # Windows(cp949)처럼 기본 인코딩이 UTF-8 이 아니어도 한글 응답을 읽는다
+    # Windows 콘솔처럼 기본 인코딩이 UTF-8 이 아니어도(cp1252 는 한글을 담지도 못한다) 한글 응답을 읽고 한글 출력을 낸다
     data = plan([same("네이버", cell(1, 1), cell(1, 1)), same("*", cell(1, 1), cell(1, 1))])
     out = tmp_path / "r.html"
     proc = subprocess.run([sys.executable, SCRIPT, "--brand", "브랜드", "--out", str(out)],
                           input=json.dumps(data, ensure_ascii=False).encode("utf-8"), capture_output=True,
-                          env={**os.environ, "PYTHONIOENCODING": "cp949", "PYTHONUTF8": "0"})
+                          env={**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"})
     assert proc.returncode == 0, proc.stderr.decode("utf-8", "replace")
     assert ">네이버<" in out.read_text(encoding="utf-8")
+    assert json.loads(proc.stdout.decode("utf-8"))["actual"] == "11월 26일까지의 실적"

@@ -368,6 +368,8 @@ def main(argv=None):
     ap.add_argument("--json", help="get_media_mix_plan 응답 파일. 없으면 stdin")
     ap.add_argument("--out")
     a = ap.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):   # 출력 JSON · 오류 문구의 한글이 콘솔 인코딩(cp1252 등)에 막히지 않게
+        stream.reconfigure(encoding="utf-8")
     try:
         if a.json:
             with open(a.json, encoding="utf-8") as f:

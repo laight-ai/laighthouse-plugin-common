@@ -10,7 +10,7 @@ metadata:
   version: "4.8.0"
 ---
 
-> ⚡ **thinking 지침**: thinking은 최대한 짧게 유지한다. 조건 확인 → MCP 호출 → 계산 → HTML 작성 → 의견을 담은 완료 메시지 순서로 진행한다.
+> ⚡ **thinking 지침**: thinking은 최대한 짧게 유지한다. 조건 확인 → MCP 호출 → `build_report.py` 실행 → 의견을 담은 완료 메시지 순서로 진행한다.
 
 ## 역할
 
