@@ -4,13 +4,13 @@ description: >
   다음 달 예산 계획(M/M Optimizer) 스킬. "다음 달 예산 계획", "다음 달 예산 배분 제안", "미디어믹스 돌려줘", "미디어믹스 결과",
   "media mix 결과 보여줘", "M/M Optimizer", 예산 계획 피드백("네이버는 하루 50만 원으로 고정해줘", "그 피드백 빼줘")
   요청 시 사용. 제안받을 달의 매체별 예산안을 전월(기준 달) 실적으로 계산하거나(조건 확인 후) 내가 시작한
-  계획 목록에서 골라, 기준 달 실적 · 예산안 제안 · 피드백 반영 배분을 비교하는 HTML 보고서를 직접 작성하고, 채팅에는 표 없이 그 예산안에 대한
+  계획 목록에서 골라, 기준 달 실적 · 예산안 제안 · 피드백 반영 배분을 비교하는 HTML 보고서를 스크립트로 만들고, 채팅에는 표 없이 그 예산안에 대한
   의견을 붙인다. 사용자 피드백을 확인받아 반영하고 되돌린다.
 metadata:
-  version: "4.7.1"
+  version: "4.8.0"
 ---
 
-> ⚡ **thinking 지침**: thinking은 최대한 짧게 유지한다. 조건 확인 → MCP 호출 → 계산 → HTML 작성 → 의견을 담은 완료 메시지 순서로 진행한다.
+> ⚡ **thinking 지침**: thinking은 최대한 짧게 유지한다. 조건 확인 → MCP 호출 → `build_report.py` 실행 → 의견을 담은 완료 메시지 순서로 진행한다.
 
 ## 역할
 
@@ -20,8 +20,8 @@ metadata:
 - **사용자 피드백**: 사용자가 말한 조건(예: "네이버는 하루 50만 원 고정"). 확인받은 것만 계획에 넣는다(최대 5개)
 - **피드백 반영 배분**: 피드백을 모두 지키도록 다시 계산한 배분. 피드백이 없으면 예산안 제안과 같다
 
-계산이 끝날 때마다 결과를 **HTML 한 파일**로 직접 작성한다. 구성: 제목(제안 달) · 계획 조건 → 요약 수치 4개 → 매체별 요약
-(기준 달 실적 · 예산안 제안 · 피드백 반영 배분) → 반영한 피드백. 모양은 아래 「HTML 뼈대」를 따른다. 사용자가 따로 요청하지 않아도
+계산이 끝날 때마다 결과를 `assets/build_report.py` 로 **HTML 한 파일**로 만든다. 구성: 제목(제안 달) · 계획 조건 → 요약 수치 4개 → 매체별 요약
+(기준 달 실적 · 예산안 제안 · 피드백 반영 배분) → 반영한 피드백. 모양과 값은 스크립트가 정한다(「HTML 뼈대」와 같다). 사용자가 따로 요청하지 않아도
 결과마다 만든다. 채팅에는 배분 표를 쓰지 않고 보고서 경로와 에이전트의 의견을 쓴다(「완료 메시지 형식」).
 보고서는 **월 예산만** 보여 준다. 매체별 예산 효율 분석은 사용자가 물을 때만 H 대로 채팅으로 답하고, `warnings` 는 보여 주지 않는다.
 날짜별 금액은 제공하지 않는다(H).
@@ -33,10 +33,9 @@ metadata:
 > 잔여 예산 금액은 `unspent.total`, 잔여 예산을 채운 내역은 `remainder_fill`(G 참고)에서 가져온다. 추정 · 다른 도구 값 섞기 금지.
 > 완료 메시지의 의견만 매체별 예산 효율 분석 응답을 근거로 함께 쓴다(「완료 메시지 형식」).
 >
-> 🚫 **계산과 칸 채우기는 `python3` 스크립트 하나로 한다.** 응답 JSON 을 문자열째 스크립트에 붙여 `json.loads` 로 읽고(JSON 의 `null` 은
-> python 리터럴이 아니다), 「표에 넣을 값」대로 서식까지 입힌 HTML 조각(요약 수치 값, 표 `<tbody>` 행)을 출력하게 한다. 그 출력을 뼈대에
-> 그대로 넣는다 — 숫자를 손으로 옮겨 적거나 암산하지 않는다. python 이 없는 호스트(코드 실행이 꺼진 채팅 등)에서만 같은 규칙으로 직접
-> 계산하고, 증감 · 비율은 두 번 계산해 맞춰 본다.
+> 🚫 **보고서는 `assets/build_report.py` 로만 만든다.** `get_media_mix_plan` 응답 JSON 을 고치지 않고 그대로 넘기면 계산 · 서식 · 모양을
+> 스크립트가 정한다(D). HTML 을 직접 쓰거나 스크립트가 만든 파일을 고치지 않는다. python 이 없는 호스트(코드 실행이 꺼진 채팅 등)에서만
+> 「표에 넣을 값」 · 「HTML 뼈대」대로 직접 계산해 작성하고, 증감 · 비율은 두 번 계산해 맞춰 본다.
 >
 > 🚫 **쓰기 도구는 사용자가 확인한 뒤에만 부른다.** `start_media_mix_plan`(계산이 1~수 분 돈다) · `apply_media_mix_claim` ·
 > `remove_media_mix_claim` · `reset_media_mix_plan` 이 그렇다. `propose_media_mix_claim` 은 계획을 바꾸지 않으니 확인 전에 불러도 된다.
@@ -155,11 +154,19 @@ A 를 거치지 않았고 이 대화에서 다루던 계획도 없으면 볼 계
 ### D. 결과 보고서 만들기
 
 1. C(또는 G)에서 마지막으로 받은 `get_media_mix_plan` 응답을 쓴다(`summary` 가 있어야 한다). 다시 부르지 않는다.
-2. **계산**: 위 원칙대로 `python3` 스크립트 하나로 「표에 넣을 값」을 계산해 HTML 조각을 출력한다.
-3. **HTML 작성**: 「HTML 뼈대」의 `{…}` 를 채우고 표 `<tbody>` 를 2번 출력으로 바꿔
-   `~/Downloads/laighthouse-reports/{브랜드}_media-mix_{제안 달}_{plan_id 앞 8자}_v{result_revision}{fill_remainder 가 true 면 _filled}.html` 로 저장한다(잔여 예산 채우기를 바꿔도 앞 보고서를 덮어쓰지 않는다). 파일 이름의 브랜드는
-   `\ / : * ? " < > |` 와 공백을 `_` 로 바꾼다. 폴더가 없으면 만들고, 그 경로에 쓸 수 없는 호스트면 쓸 수 있는 폴더에 같은 이름으로 저장한다.
-   채팅에서 보여 줄 수 있는 호스트(Artifact 등)면 그 파일로 게시한다.
+2. **보고서 만들기**: 스크립트를 1회 부른다. 경로 `assets/…` 는 이 SKILL.md 가 있는 폴더 기준이다. 응답 JSON 은 받은 그대로(숫자 · 키를
+   고치거나 줄이지 않고) 넘긴다.
+   ```
+   python3 assets/build_report.py --brand <브랜드> <<'EOF'
+   <get_media_mix_plan 응답 JSON 원문>
+   EOF
+   ```
+   호스트가 응답을 파일로 남기고 경로만 알려 줬으면("Output has been saved to …") 붙여 넣지 말고 `--json <그 파일 경로>` 로 넘긴다.
+   → 출력 JSON 한 줄의 `out`(저장한 절대 경로), `efficiency`(효율 열 이름), `actual`(실적 이름). 파일은
+   `~/Downloads/laighthouse-reports/{브랜드}_media-mix_{제안 달}_{plan_id 앞 8자}_v{result_revision}{_filled}.html` 이라 잔여 예산 채우기를 바꿔도
+   앞 보고서를 덮어쓰지 않는다. 그 경로에 쓸 수 없는 호스트면 `--out <쓸 수 있는 폴더>/{같은 파일 이름}` 을 붙인다.
+   종료 코드 2 면 stderr 의 이유를 보고 응답을 다시 넘긴다(그래도 같으면 보고서를 만들지 못했다고 알린다).
+3. **게시**: 채팅에서 보여 줄 수 있는 호스트(Artifact 등)면 `out` 파일을 고치지 않고 그대로 게시한다.
 4. 「완료 메시지 형식」대로 알린다. 채팅에는 배분 표를 쓰지 않고 보고서 경로와 의견만 쓴다. 의견은 보고서에 넣은 `summary` 값과 매체별 예산 효율 분석 응답을 근거로 쓴다.
 
 ### E. 피드백 반영하기
@@ -390,6 +397,7 @@ A 를 거치지 않았고 이 대화에서 다루던 계획도 없으면 볼 계
 
 `summary` 행은 `media`(`"*"` 는 합계)마다 `current` · `baseline` · `plan` 을 담고, 각각 `cost` · `outcome`(늘 숫자)이다.
 효율의 바탕 값 `outcome_per_cost` 는 `outcome ÷ cost` 로 직접 구하고, 비용이 0 이면 없음(null)으로 본다.
+보고서는 `assets/build_report.py` 가 이 규칙대로 만든다. 이 절은 python 이 없는 호스트에서 직접 작성할 때와, 채팅에서 값 · 이름을 말할 때 따른다.
 
 - **피드백 묶음을 보일지**: `claims` 에 `state` 가 `active` 인 것이 하나라도 있으면 표 · 요약 수치에 피드백 반영 배분을 보인다. 없으면
   피드백 반영 배분 묶음(열 4개)과 「반영한 피드백」 카드를 통째로 빼고, 아래 "최종 배분"은 예산안 제안을 쓴다. 있으면 최종 배분은 피드백 반영 배분이다.
@@ -424,7 +432,7 @@ A 를 거치지 않았고 이 대화에서 다루던 계획도 없으면 볼 계
 
 - **열 머리글**: 첫 줄은 `매체`(두 줄 차지) · `{실적 이름}`(4열) · `{제안 달 M}월 예산안 제안`(4열) · `피드백 반영 배분`(4열).
   둘째 줄은 실적 쪽 `비용` · `비율` · `{지표}` · `{효율 열 이름}`, 배분 쪽마다 `비용` · `비율` · `예상 {지표}` · `{효율 열 이름}`.
-- **비율**: 묶음마다 비용 바로 오른쪽 칸에 `{그 묶음 비용 ÷ 그 묶음 합계 비용 × 100}%`(소수 첫째 자리)를 쓴다. 합계 행은 `100.0%`.
+- **비율**: 묶음마다 비용 바로 오른쪽 칸에 `{그 묶음 비용 ÷ 그 묶음 합계 비용 × 100}%`(소수 첫째 자리)를 쓴다. 합계 행은 `100.0%`. 비율 머리글과 칸에는 `share` 클래스를 붙여 옅은 노랑 배경을 깐다.
   묶음 합계 비용이 0 이거나 비용 칸이 `–` 면 `–`. 비용 칸 안에 비중 줄을 따로 넣지 않는다.
 - **증감**: 값 아래 줄에 비교 대상 대비 증감을 쓴다. 매체 행과 합계 행이 같다.
   - 예산안 제안 묶음은 **효율 칸에만** 같은 행의 기준 달 실적 대비 증감을 쓴다. 비용 · 비율 · 예상 성과 칸에는 쓰지 않는다 — 실적은 기준 달
@@ -449,49 +457,50 @@ A 를 거치지 않았고 이 대화에서 다루던 계획도 없으면 볼 계
   시작 시각 `created_at`(UTC)에 9시간을 더한 `YYYY-MM-DD HH:mm`. 잔여 예산 줄은 넣지 않는다(잔여 예산은 채팅에서 G-1 대로 알린다).
 - **배지**: `완료` 하나. 반영한 피드백이 있으면 `피드백 {N}개 반영` 배지를 더한다.
 - **반영한 피드백 카드**: `state` 가 `active` 인 피드백을 `claims` 순서 그대로(오래된 순) 한 행씩 — 번호, 사용자가 한 말(`claim.source_evidence`), 매체(`claim.affected_media` 를 ` · ` 로),
-  조건(E-3 의 {조건}과 같은 말), 기간(E-3 의 {기간}), 종류(`claim.context_type` → 꼭 지킬 조건 · 가능하면 지킬 조건),
+  조건(E-3 의 {조건}과 같은 말. 카드 머리말이 하루 기준이라고 알리므로 "하루 금액으로 이해했습니다"는 붙이지 않는다), 기간(E-3 의 {기간}), 종류(`claim.context_type` → 꼭 지킬 조건 · 가능하면 지킬 조건),
   지키지 못한 날(`refused_days` 개수, 0 이면 `–`, 있으면 `{N}일`).
 - **글자**: 브랜드 · 매체 · 지표 이름 · 사용자가 한 말은 HTML 이스케이프(`html.escape`)해서 넣는다.
 
 ## HTML 뼈대
 
-모양 · 클래스 · 색은 이대로 쓴다. `{…}` 를 채우고, 쓰지 않는 줄 · 묶음(증감 · 배분율 · 피드백 반영 배분 열 · 피드백 카드 등)은
+python 이 없는 호스트에서만 이 뼈대로 직접 쓴다(`assets/build_report.py` 가 만드는 모양과 같다). 모양 · 클래스 · 색은 이대로 쓴다. `{…}` 를 채우고, 쓰지 않는 줄 · 묶음(증감 · 배분율 · 피드백 반영 배분 열 · 피드백 카드 등)은
 그 요소를 통째로 뺀다(피드백 반영 배분을 빼면 첫 줄 머리글 하나와 둘째 줄 머리글 네 개, 행마다 네 칸을 함께 뺀다).
-`<tbody>` 의 두 행은 모양 예시다 — python 이 이 모양대로 만든 매체 행들과 합계 행으로 바꾼다. 효율 열이 ROAS 면 효율 칸과 요약 수치의
+`<tbody>` 의 두 행은 모양 예시다 — 이 모양대로 매체 행들과 합계 행으로 바꾼다. 효율 열이 ROAS 면 효율 칸과 요약 수치의
 증감 `{n.n}%` 는 `{n.n}%p` 로 쓴다(「표에 넣을 값」의 증감).
 
 ```html
 <!doctype html>
-<html lang="ko"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="ko"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>{브랜드} {제안 달 YYYY년 M월} 예산 계획</title>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <style>
-body{margin:0;background:#f5f6f8;color:#262c34;font:14px/1.5 'Pretendard Variable',Pretendard,-apple-system,'Apple SD Gothic Neo','Malgun Gothic',sans-serif}
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+body{margin:0;background:#f5f6f8;color:#262c34;font:14px/1.5 -apple-system,'Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR',sans-serif}
 .page{max-width:1280px;margin:0 auto;padding:24px 24px 64px}
-.head{display:flex;align-items:center;gap:8px;margin-bottom:16px}
+.head{display:flex;align-items:center;gap:8px;margin-bottom:16px;flex-wrap:wrap}
 h1{margin:0 4px 0 0;font-size:24px;font-weight:700;letter-spacing:-.015em}
 .badge{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:4px;font-size:12px;font-weight:600;color:#245c4a;background:#eef9f4;border:1px solid #b2e7d1}
 .badge.fb{color:#3a3591;background:#f1f0fe;border-color:#cfcbf9}
 dl{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:0 0 20px}dt{color:#6b7683}dd{margin:0}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(124px,1fr));gap:12px;margin-bottom:20px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:20px}
 .kpi,.card{background:#fff;border:1px solid #e6e8ec;border-radius:12px;box-shadow:0 1px 2px rgba(23,27,33,.04)}
 .card+.card{margin-top:20px}
 .kpi{min-width:0;padding:16px 18px}.k-label{color:#6b7683;font-size:13px}
 .k-value{font-size:22px;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .k-sub{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px;font-size:12px;color:#6b7683}
-.card-head{display:flex;align-items:center;justify-content:space-between;padding:14px 20px;border-bottom:1px solid #e6e8ec}
+.card-head{display:flex;align-items:center;justify-content:space-between;padding:14px 20px;border-bottom:1px solid #e6e8ec;gap:8px;flex-wrap:wrap}
 .card-head h2{margin:0;font-size:16px}.note{font-size:12px;color:#6b7683}
 .wrap{overflow-x:auto}table{width:100%;border-collapse:collapse}
 th{font-size:12px;font-weight:600;color:#4f5a66;background:#fafbfc;border-bottom:1px solid #dcdfe4;padding:8px 12px;white-space:nowrap;text-align:left}
-th.grp{text-align:center}
+th.grp{text-align:center}th.num{text-align:right}
 td{border-bottom:1px solid #eef0f3;padding:7px 12px;vertical-align:middle}td:first-child{white-space:nowrap}
 .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.g{border-left:1px solid #dcdfe4}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:8px}.media{font-weight:600}
 .sub{font-size:12px;color:#6b7683}.up{color:#c93b3b;font-weight:600}.down{color:#2e5bd8;font-weight:600}
 tr.total td{font-weight:700;background:#fafbfc;border-top:1px solid #dcdfe4;border-bottom:0}
+.share{background:#fffbea}tr.total td.share{background:#fff3c4}
 </style></head><body><div class="page">
 <div class="head"><h1>{제안 달 YYYY년 M월} 예산 계획</h1><span class="badge">완료</span><span class="badge fb">피드백 {N}개 반영</span></div>
-<dl><dt>목표 예산</dt><dd>{₩목표} <span class="sub">VAT 제외 Net</span></dd>
+<dl><dt>브랜드</dt><dd>{브랜드}</dd><dt>목표 예산</dt><dd>{₩목표} <span class="sub">VAT 제외 Net</span></dd>
 <dt>지표</dt><dd>{cost_metric} · {outcome_metric}</dd><dt>시작 시각</dt><dd>{YYYY-MM-DD HH:mm}</dd></dl>
 <div class="kpis">
 <div class="kpi"><div class="k-label">{제안 달 M}월 예산 합계</div><div class="k-value">{₩최종 합계}</div><div class="k-sub"><span>목표 {₩목표} (Net)</span><span>{n.n}% 배분</span></div></div>
@@ -502,18 +511,18 @@ tr.total td{font-weight:700;background:#fafbfc;border-top:1px solid #dcdfe4;bord
 <section class="card"><div class="card-head"><h2>매체별 요약</h2><span class="note">비용은 VAT 제외 Net 기준입니다.</span></div>
 <div class="wrap"><table><thead>
 <tr><th rowspan="2">매체</th><th colspan="4" class="grp g">{실적 이름}</th><th colspan="4" class="grp g">{제안 달 M}월 예산안 제안</th><th colspan="4" class="grp g">피드백 반영 배분</th></tr>
-<tr><th class="num g">비용</th><th class="num">비율</th><th class="num">{지표}</th><th class="num">{효율 열 이름}</th>
-<th class="num g">비용</th><th class="num">비율</th><th class="num">예상 {지표}</th><th class="num">{효율 열 이름}</th>
-<th class="num g">비용</th><th class="num">비율</th><th class="num">예상 {지표}</th><th class="num">{효율 열 이름}</th></tr>
+<tr><th class="num g">비용</th><th class="num share">비율</th><th class="num">{지표}</th><th class="num">{효율 열 이름}</th>
+<th class="num g">비용</th><th class="num share">비율</th><th class="num">예상 {지표}</th><th class="num">{효율 열 이름}</th>
+<th class="num g">비용</th><th class="num share">비율</th><th class="num">예상 {지표}</th><th class="num">{효율 열 이름}</th></tr>
 </thead><tbody>
 <tr><td><span class="dot" style="background:{매체 색}"></span><span class="media">{매체}</span></td>
-<td class="num g">{실적 비용}</td><td class="num">{n.n}%</td><td class="num">{실적 성과}</td><td class="num">{실적 효율}</td>
-<td class="num g">{제안 비용}</td><td class="num">{n.n}%</td><td class="num">{제안 성과}</td><td class="num">{제안 효율}<div class="sub down">▼ {n.n}%</div></td>
-<td class="num g">{피드백 비용}<div class="sub up">▲ {n.n}%</div></td><td class="num">{n.n}%</td>
+<td class="num g">{실적 비용}</td><td class="num share">{n.n}%</td><td class="num">{실적 성과}</td><td class="num">{실적 효율}</td>
+<td class="num g">{제안 비용}</td><td class="num share">{n.n}%</td><td class="num">{제안 성과}</td><td class="num">{제안 효율}<div class="sub down">▼ {n.n}%</div></td>
+<td class="num g">{피드백 비용}<div class="sub up">▲ {n.n}%</div></td><td class="num share">{n.n}%</td>
 <td class="num">{피드백 성과}<div class="sub down">▼ {n.n}%</div></td><td class="num">{피드백 효율}<div class="sub">0.0%</div></td></tr>
-<tr class="total"><td>합계</td><td class="num g">{실적 합계 비용}</td><td class="num">100.0%</td><td class="num">{실적 합계 성과}</td><td class="num">{실적 합계 효율}</td>
-<td class="num g">{제안 합계 비용}</td><td class="num">100.0%</td><td class="num">{제안 합계 성과}</td><td class="num">{제안 합계 효율}<div class="sub up">▲ {n.n}%</div></td>
-<td class="num g">{피드백 합계 비용}<div class="sub">0.0%</div></td><td class="num">100.0%</td><td class="num">{피드백 합계 성과}<div class="sub down">▼ {n.n}%</div></td><td class="num">{피드백 합계 효율}<div class="sub down">▼ {n.n}%</div></td></tr>
+<tr class="total"><td>합계</td><td class="num g">{실적 합계 비용}</td><td class="num share">100.0%</td><td class="num">{실적 합계 성과}</td><td class="num">{실적 합계 효율}</td>
+<td class="num g">{제안 합계 비용}</td><td class="num share">100.0%</td><td class="num">{제안 합계 성과}</td><td class="num">{제안 합계 효율}<div class="sub up">▲ {n.n}%</div></td>
+<td class="num g">{피드백 합계 비용}<div class="sub">0.0%</div></td><td class="num share">100.0%</td><td class="num">{피드백 합계 성과}<div class="sub down">▼ {n.n}%</div></td><td class="num">{피드백 합계 효율}<div class="sub down">▼ {n.n}%</div></td></tr>
 </tbody></table></div></section>
 <section class="card"><div class="card-head"><h2>반영한 피드백</h2><span class="note">금액은 하루 기준입니다.</span></div>
 <div class="wrap"><table><thead>
@@ -551,7 +560,7 @@ tr.total td{font-weight:700;background:#fafbfc;border-top:1px solid #dcdfe4;bord
 잔여 예산 설정을 바꾼 뒤에도) HTML 을 새로 만들고 이 순서를 지킨다.
 
 - **채팅에는 배분 표를 쓰지 않는다**: 매체별 금액 · 증감 · 비율 표는 보고서에만 넣는다(markdown 표로 다시 옮기지 않는다. 아래 보고서 줄의 예외만 빼고).
-- **보고서 줄**: D-3 에서 저장한 파일의 절대 경로를 쓴다. Artifact 처럼 채팅에 게시했으면 그 링크를 쓴다. 파일을 저장할 수도, 게시할 수도 없는
+- **보고서 줄**: D-2 에서 스크립트가 출력한 `out` 의 절대 경로를 쓴다. Artifact 처럼 채팅에 게시했으면 그 링크를 쓴다. 파일을 저장할 수도, 게시할 수도 없는
   호스트(코드 실행 · 파일 쓰기가 꺼진 채팅)에서만 보고서 줄 대신 HTML 의 매체별 요약 표를 같은 열 · 같은 값으로 markdown 표로 쓴다. 경로를 지어내지 않는다.
 - **비교 대상**: 반영한 피드백이 없으면 기준 달 실적 → 예산안 제안, 있으면 예산안 제안 → 피드백 반영 배분을 견준다. 기준 달 실적과 견줄 때는
   위 「두 값의 차이를 말할 때」대로 비율 · 하루 평균 · 효율로 견주고 비용 · 성과의 증감률은 쓰지 않는다.
