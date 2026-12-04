@@ -71,7 +71,7 @@ metadata:
    표 위에 지표(`{비용 지표} · {성과 지표}`)를 적고, 표 아래에 "총예산은 그 달에 실제로 쓴 금액이고 판정에는 쓰지 않습니다.
    이대로 맞으면 '진행'이라고 답해 주세요. 다른 달을 보고 싶으시면 말씀해 주세요."라고 묻는다. 달을 바꾸면 그 달로 2번을 다시 한다.
 4. **이미 계산한 결과가 있는지 본다.** `list_media_mix_plans(brand_name)` 를 1회 부른다(도구가 없으면 건너뛴다). `request` 가 대상 달 · 두 지표 ·
-   `target_budget` 이 같고 `backtest` 가 true 이며 `latest_revision.status` 가 `succeeded` 인 것이 있으면 그 달은 새로 계산하지 않고 6번에서 그 `plan_id` 를 쓴다.
+   `target_budget` 이 같고 `backtest` 가 true 이며 `latest_revision.status` 가 `succeeded` 이고 `fill_remainder` 가 false 가 아닌 것이 있으면 그 달은 새로 계산하지 않고 6번에서 그 `plan_id` 를 쓴다.
 5. **계산을 시작한다.** 나머지 대상 달마다 `start_media_mix_plan(brand_name, target_month, cost_metric, outcome_metric, target_budget=budget, backtest=true)` 를
    한 메시지에서 함께 부른다(`excluded_media` 는 넘기지 않는다). 「사용자에게 말할 때」대로 시작을 알린다.
    - 도구가 `backtest` 인자를 모른다고 거절하면 실패 1.
@@ -79,10 +79,11 @@ metadata:
      모든 달이 시작하지 못했으면 오류 원문을 전하고 멈춘다.
 6. **끝날 때까지 기다린다.** 달마다 `get_media_mix_plan(brand_name, plan_id)`(기본 인자)를 부르고, `latest_revision.status` 가 아직 `pending` · `running` 인 것이 있으면
    `python3 -c "import time; time.sleep(30)"` 로 기다렸다가 그 달들만 다시 부른다. 모든 달이 `succeeded` · `failed` · `canceled` 가 되면 7번.
-   30분이 넘으면 「사용자에게 말할 때」대로 여쭙는다.
+   30분이 넘으면 「사용자에게 말할 때」대로 여쭙는다. 끝난 달만으로 만들라고 하면 아직 끝나지 않은 달은 7번의 `--months` 에서 빼고,
+   완료 메시지의 "계산하지 못한 달"에 "계산이 30분 안에 끝나지 않음"으로 적는다.
 7. **보고서를 만든다.**
    ```
-   python3 assets/build_report.py --brand <브랜드> --cost <비용 지표> --outcome <성과 지표> --months <3번에서 확인한 달들>
+   python3 assets/build_report.py --brand <브랜드> --cost <비용 지표> --outcome <성과 지표> --months <3번에서 확인한 달 가운데 5 · 6번에서 빼지 않은 달>
    ```
    - `missing_plans` 가 `errors` 와 함께 나오면 결과 조회가 오류로 끝난 것이다 — 그 메시지로 「실패하면」의 맞는 안내를 하고 멈춘다.
      `errors` 없이 나오면 그 달의 `get_media_mix_plan` 을 한 번 더 부르고 다시 실행한다. 그래도 나오면 실패 7.

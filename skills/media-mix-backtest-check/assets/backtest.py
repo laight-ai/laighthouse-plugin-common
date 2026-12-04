@@ -159,6 +159,8 @@ def plans(recs, cost_metric, outcome_metric):
             continue
         if req.get("cost_metric") != cost_metric or req.get("outcome_metric") != outcome_metric:
             continue
+        if plan.get("fill_remainder") is False:   # 잔여 예산을 채우지 않은 배분은 점검 기준(채운 배분)과 다르다
+            continue
         if status(plan) in ("succeeded", "failed", "canceled"):
             out[req.get("target_month")] = plan
     return out, errors

@@ -180,6 +180,16 @@ def test_a_plan_without_backtest_is_not_used(tmp_path):
     assert run(tmp, "build_report.py", "--months", "2026-10")["missing_plans"] == ["2026-10"]
 
 
+def test_a_plan_without_remainder_fill_is_not_used(tmp_path):
+    # 잔여 예산 채우기를 끈 계획은 baseline 합계가 총예산보다 작을 수 있다 — 채운 계획만 결과로 쓴다
+    tmp = str(tmp_path)
+    save(tmp, 1, "get_ad_performance", ad_call("2025-09-01", "2026-10-31"), envelope())
+    save(tmp, 2, "get_media_mix_plan", {"plan_id": "a"}, {**plan("2026-10"), "fill_remainder": False})
+    assert run(tmp, "build_report.py", "--months", "2026-10")["missing_plans"] == ["2026-10"]
+    save(tmp, 3, "get_media_mix_plan", {"plan_id": "b"}, {**plan("2026-10"), "fill_remainder": True})
+    assert run(tmp, "build_report.py", "--months", "2026-10", "--out", os.path.join(tmp, "r.html"))["out"]
+
+
 def test_a_change_that_rounds_to_zero_has_no_minus_sign():
     sys.path.insert(0, ASSETS)
     import backtest
