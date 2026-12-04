@@ -7,6 +7,8 @@ get_media_mix_reward_curves 응답을 읽는다.
       [--skipped "2026-07=사유"]... [--out <경로.html>]
 
 --skipped: 계산을 시작하지 못했거나 기다리다 뺀 달과 그 사유. 보고서의 「계산하지 못한 달」에 함께 싣는다.
+--no-promotions / --no-curves: list_promotions · get_media_mix_reward_curves 가 오류로 답했을 때. 저장 응답을 찾지 않고
+"확인하지 못함"으로 판정한다(오류 응답은 저장되지 않을 수 있다).
 --months 가 비고 --skipped 만 있으면 보고서 없이 {"out": null, "facts": …}만 낸다.
 
 출력(JSON 한 줄):
@@ -31,6 +33,8 @@ def main(argv=None):
     ap.add_argument("--outcome", required=True)
     ap.add_argument("--months", required=True)
     ap.add_argument("--skipped", action="append", default=[])
+    ap.add_argument("--no-promotions", action="store_true")
+    ap.add_argument("--no-curves", action="store_true")
     ap.add_argument("--out")
     ap.add_argument("--today", help="시험용(YYYY-MM-DD). 기본 오늘(KST)")
     a = ap.parse_args(argv)
@@ -71,11 +75,14 @@ def main(argv=None):
     if not ready:
         bt.sr.emit({"out": None, "facts": bt.facts([], failed)})
         return 0
-    promo = bt.sr.pick(recs, "list_promotions")
-    need = [] if promo is not None and bt.covers(promo, start, end) else [
+    promo = None if a.no_promotions else bt.sr.pick(recs, "list_promotions")
+    need = [] if a.no_promotions or (promo is not None and bt.covers(promo, start, end)) else [
         {"tool": "list_promotions", "brand_name": a.brand, "start_date": start.isoformat(), "end_date": end.isoformat()}]
     curves = {}
     for m in ready:
+        if a.no_curves:
+            curves[m] = None
+            continue
         pid = found[m].get("plan_id")
         rec = bt.sr.pick(recs, "get_media_mix_reward_curves", plan_id=pid, media=None)
         if rec is None:
@@ -85,7 +92,7 @@ def main(argv=None):
     if need:
         bt.sr.emit({"missing": need})
         return 0
-    promos = bt.own_promotions(bt.sr.response_text(promo))
+    promos = None if promo is None else bt.own_promotions(bt.sr.response_text(promo))
     done = [bt.judge_month(m, found[m], data, curves[m], promos) for m in ready]
     page = bt.render(a.brand, a.cost, a.outcome, done, failed)
     safe = re.sub(r'[\\/:*?"<>| ]', "_", a.brand)

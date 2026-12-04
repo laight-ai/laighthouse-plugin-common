@@ -407,7 +407,7 @@ def _season(h, target, m, r):
     eff = ratio(h.eff(ly, m), h.eff(ly1, m))
     if eff is not None and ((eff <= -LY_EFF and r > LY_MOVE) or (eff >= LY_EFF and r < -LY_MOVE)):
         verdict = "위험"
-    elif (rel > 0) != (r > 0) and abs(rel - r) > LY_GAP:
+    elif rel * r < 0 and abs(rel - r) > LY_GAP:   # 방향이 반대(어느 쪽이든 0이면 방향이 없다)
         verdict = "주의"
     else:
         verdict = "정상"
@@ -451,7 +451,7 @@ def _reasons(item, h, base, target, curve, promos, have_curves, days):
                 why = f"포화 구간(제안 일평균 {fmt_won(x)}이 평균 효율 정점 일 {fmt_won(peak)}을 넘음)"
             else:
                 note = f"포화 아님(제안 일평균 {fmt_won(x)}, 평균 효율 정점 일 {fmt_won(peak)})"
-        if why is None and promos is None and key in ("c1", "c3"):
+        if why is None and promos is None and (key == "c3" or c.get("trend") == "개선"):
             note = "; ".join(x for x in (note, "프로모션 일정을 확인하지 못함") if x)
         text = f"{what} — " + (f"참작: {why}" if why else "설명 불가" + (f": {note}" if note else ""))
         out.append((key, why is not None, text))
@@ -568,7 +568,7 @@ CRIT = {"c1": "기준 1", "c2": "기준 2", "c3": "기준 3"}
 def month_notes(m):
     e = html.escape
     rl, s = m["realloc"], m["season"]
-    notes = [f"재배분 비율 {fmt_share(rl['value'])}(과거 11개월 최댓값 {'–' if rl['past_max'] is None else fmt_share(rl['past_max'])}) "
+    notes = [f"재배분 비율 {fmt_share(rl['value'])}(과거 12개월 최댓값 {'–' if rl['past_max'] is None else fmt_share(rl['past_max'])}) "
              + tag("위험" if rl["risk"] else "정상" if rl["past_max"] is not None else "비교 불가"),
              f"총합 효율 기준월 {fmt_eff(s['base_eff'])} → 모델 기대 {fmt_eff(s['model_eff'])}, 작년 같은 시기 효율 흐름 {fmt_pct(s['last_year'])}"
              + (" " + tag("주의") + " 시즌 하락을 반영하지 못했을 수 있습니다" if s["caution"] else "")]

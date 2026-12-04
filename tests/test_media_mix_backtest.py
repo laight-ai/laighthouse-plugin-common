@@ -422,3 +422,30 @@ def test_a_change_that_rounds_to_zero_has_no_minus_sign():
     assert backtest.fmt_pct(-0.0004) == "0.0%"
     assert backtest.fmt_pct(0.0004) == "0.0%"
     assert backtest.fmt_pct(-0.0006) == "-0.1%"
+
+
+def test_last_year_flat_is_not_the_opposite_direction():
+    b = bt()
+    # 작년 C 집행 · 합계 모두 그대로(상대 0) — 올해 +21%p는 "방향이 반대"가 아니다. 작년 효율 흐름은 0이라 위험도 아니다
+    data = guide_data()
+    data["C"]["2025-10"] = [15e6, 30e6]
+    prop = {**PROPOSAL, "C": (18.15e6, 36e6), "D": (1.85e6, 4e6)}   # C 15M → 18.15M = +21%
+    rows = {i["media"]: i for i in b.judge_month("2026-10", guide_plan(prop), data, CURVES, [])["media"]}
+    assert rows["C"]["c3"]["verdict"] == "정상"
+
+
+def test_missing_promotions_are_mentioned_only_where_a_promotion_could_explain():
+    b = bt()
+    rows = {i["media"]: i for i in b.judge_month("2026-10", guide_plan(PROPOSAL), guide_data(), CURVES, None)["media"]}
+    # B는 악화인데 늘렸다 — 프로모션으로 참작할 수 없는 경우라 "확인하지 못함"을 붙이지 않는다
+    assert rows["B"]["reasons"][0][2] == "효율이 악화 중인데 상대 +20.0%p — 설명 불가"
+
+
+def test_tool_errors_that_were_not_saved_can_be_skipped(tmp_path):
+    # 프로모션 · 효율 곡선이 오류로 끝나 저장되지 않았으면 플래그로 건너뛰고 "확인하지 못함"으로 판정한다
+    tmp = str(tmp_path)
+    save(tmp, 1, "get_ad_performance", ad_call("2025-09-01", "2026-10-31"), envelope())
+    save(tmp, 2, "get_media_mix_plan", {"plan_id": "a"}, plan("2026-10"))
+    out = run(tmp, "build_report.py", "--months", "2026-10", "--no-promotions", "--no-curves", "--out", os.path.join(tmp, "r.html"))
+    assert out["facts"]["months"] == ["2026-10"]
+    assert "프로모션: 일정을 확인하지 못했습니다." in open(out["out"], encoding="utf-8").read()
