@@ -10,7 +10,7 @@
 
 출력(JSON 한 줄):
 - 광고 성과 응답이 모자라면 {"missing": [...]}, 오류면 {"errors": [...]}
-- 끝난 backtest 결과가 없는 달이 있으면 {"missing_plans": [달]}(결과 조회가 오류로 끝난 응답이 있으면 "errors"도)
+- 끝난 backtest 결과가 없는 달이 있으면 {"missing_plans": [달]}(마지막 조회가 오류로 끝난 계획이 있으면 plan_id 를 붙인 "errors"도)
 - 아니면 {"out": HTML 경로(모두 실패면 null), "facts": {months, counts, flagged, failed}}
 """
 import argparse

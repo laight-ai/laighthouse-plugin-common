@@ -144,20 +144,20 @@ def plans(recs, cost_metric, outcome_metric, budgets):
     고르는 순서: 결과가 있는 계획 > 끝내 실패한 계획, 그다음 총예산이 같은 계획, 그다음 나중에 저장된 것. 계산 중인 것은 뺀다.
     총예산이 달라도 버리지는 않는다 — 예산을 확인한 뒤 광고 성과를 다시 받아 그 달 실적이 조금 바뀌어도 계획을 잃지 않게 한다.
     """
-    out, rank, errors = {}, {}, []
+    out, rank, errors = {}, {}, {}
     for rec in recs:
         if rec["_tool"] != "get_media_mix_plan":
             continue
         text = sr.response_text(rec)
+        pid = (rec.get("tool_input") or {}).get("plan_id")
         try:
             plan = json.loads(text)
         except ValueError:
             plan = None
         if not isinstance(plan, dict):
-            err = {"call": "get_media_mix_plan", "response": str(text).strip().split("\n", 1)[0][:300]}
-            if err not in errors:
-                errors.append(err)
+            errors[pid] = {"call": "get_media_mix_plan", "plan_id": pid, "response": str(text).strip().split("\n", 1)[0][:300]}
             continue
+        errors.pop(pid, None)   # 같은 계획을 다시 불러 받았으면 앞의 일시 오류는 지난 일이다
         req = plan.get("request")
         if not isinstance(req, dict) or not req.get("backtest"):
             continue
@@ -172,7 +172,7 @@ def plans(recs, cost_metric, outcome_metric, budgets):
         r = (state, req.get("target_budget") == budgets[month])
         if state and r >= rank.get(month, (0, False)):
             out[month], rank[month] = plan, r
-    return out, errors
+    return out, list(errors.values())
 
 
 def _revision(plan):

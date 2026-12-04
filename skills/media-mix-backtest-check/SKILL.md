@@ -6,7 +6,7 @@ description: >
   매체별 배분이 그 시점까지의 효율 추세 · 평소 월간 변동 폭 · 작년 같은 시기 흐름에 비춰 상식적으로 말이 되는지 판정한 HTML 보고서를 만든다.
   대상 달의 실제 성과와 맞춰 보는 성과 검증이 아니다.
 metadata:
-  version: "5.0.1"
+  version: "5.0.2"
 ---
 
 > ⚡ thinking은 짧게. 지표 고르기 → `prepare.py` → 광고 성과 1회 → 대상 달 확인 → 예산안 계산(달마다) → `build_report.py` → 게시, 이 순서로만 진행한다.
@@ -34,6 +34,9 @@ metadata:
 >
 > 🚫 판정 결과로 모델이 틀렸다거나 요구사항을 바꿔야 한다고 단정하지 않는다. 판정만 전하고 판단은 사용자에게 맡긴다.
 
+> ℹ️ 스크립트 인자 값은 작은따옴표로 감싸고, 값 안의 작은따옴표는 `'\''` 로 바꿔 쓴다(예: `--brand 'L'\''Oreal'`).
+> 값을 지우거나 고치지 않는다 — 브랜드 · 지표 이름은 글자까지 같아야 저장된 응답을 찾는다.
+>
 > ℹ️ 스크립트 경로 `assets/…`는 **이 SKILL.md가 있는 폴더** 기준이다. Bash 기본 셸이 `sh`(dash)일 수 있으니 bash 전용 문법은 쓰지 않는다.
 > `python3`이 없으면 `python`으로 부른다.
 
@@ -55,7 +58,7 @@ metadata:
    에러(권한 · 미디어믹스 꺼짐 · 마트 없음)는 그대로 전하고 멈춘다.
 2. **대상 달 후보를 받는다.** 사용자가 대상 달을 말했으면 `--months 2026-03,2026-05`(쉼표로)를 붙인다.
    ```
-   python3 assets/prepare.py --brand <브랜드> --cost <비용 지표> --outcome <성과 지표> [--months …]
+   python3 assets/prepare.py --brand '<브랜드>' --cost '<비용 지표>' --outcome '<성과 지표>' [--months …]
    ```
    - `missing` 이 나오면 그 인자 그대로 `get_ad_performance` 를 **1회** 부른다(`metrics` · `filters` 는 넣지 않는다). 응답은 훑어보지 않는다.
      그리고 같은 명령을 다시 실행한다. 다시 실행해도 `missing` 이면 실패 7.
@@ -74,26 +77,27 @@ metadata:
    그 달은 새로 계산하지 않고 6번에서 그 `plan_id` 를 쓴다(여럿이면 `succeeded` 인 것, 그다음 최근 것).
    - `request` 의 대상 달 · 두 지표가 같고, `target_budget` 이 3번 표의 총예산과 같고, `backtest` 가 true 이고, `excluded_media` 가 비었다
    - `fill_remainder` 가 true 다(목록에 이 값이 없으면 재사용하지 않는다)
-   - `latest_revision.status` 가 `succeeded` · `pending` · `running` 이다(`pending` · `running` 이면 아직 계산 중이니 6번에서 기다린다)
+   - `latest_revision.status` 가 `succeeded` · `pending` · `running` 이거나, `latest_revision.number` 가 1 이상이다(앞 판 결과가 남아 있다).
+     `number` 가 0 이고 `pending` · `running` 이면 아직 계산 중이니 6번에서 기다린다
 5. **계산을 시작한다.** 나머지 대상 달마다 `start_media_mix_plan(brand_name, target_month, cost_metric, outcome_metric, target_budget=budget, backtest=true)` 를
    한 메시지에서 함께 부른다(`excluded_media` 는 넘기지 않는다). 「사용자에게 말할 때」대로 시작을 알린다. 오류가 오면 이렇게 한다.
    - 도구가 `backtest` 인자를 모른다고 거절하면 실패 1.
    - `Unknown brand` 면 실패 2, 권한 · 미디어믹스 꺼짐 · 마트 없음이면 실패 3 — 다른 달 결과도 기다리지 않고 멈춘다.
-   - 기준 달이 아직 끝나지 않았다는 거절이면 그 달만 실패 4로 알리고, 다른 달을 고르실지 여쭙는다. 고르면 그 달을 빼고 새 달을 더한 대상 달 전체로 2번부터 다시 한다
-     (이미 시작한 달은 4번에서 재사용하므로 다시 계산하지 않는다).
-     고르지 않으면 그 달은 7번의 `--months` 에서 빼고 `--skipped "<달>=기준 달이 아직 끝나지 않음"` 으로 넘긴다.
-   - 그 밖의 오류면 그 달은 시작하지 못한 것이다 — 7번의 `--months` 에서 빼고 `--skipped "<달>=<오류 원문>"` 으로 넘긴다.
-6. **끝날 때까지 기다린다.** 달마다 `get_media_mix_plan(brand_name, plan_id)`(기본 인자)를 부르고, `latest_revision.status` 가 아직 `pending` · `running` 인 것이 있으면
-   `python3 -c "import time; time.sleep(30)"` 로 기다렸다가 그 달들만 다시 부른다. 모든 달이 `succeeded` · `failed` · `canceled` 가 되면 7번.
+   - 기준 달이 아직 끝나지 않았다는 거절이면 그 달만 실패 4로 알리고, 다른 달을 고르실지 여쭙는다. 고르면 그 달을 빼고 새 달을 더한 대상 달 전체로 2 · 3번을 다시 하고,
+     4번으로 새 달의 재사용할 계획을 찾은 뒤 5번에서는 재사용하지 못한 새 달만 시작한다(이미 시작한 달은 받은 `plan_id` 를 그대로 쓴다).
+     고르지 않으면 그 달은 7번의 `--months` 에서 빼고 `--skipped '<달>=기준 달이 아직 끝나지 않음'` 으로 넘긴다.
+   - 그 밖의 오류면 그 달은 시작하지 못한 것이다 — 7번의 `--months` 에서 빼고 `--skipped '<달>=<오류 원문>'` 으로 넘긴다.
+6. **끝날 때까지 기다린다.** 달마다 `get_media_mix_plan(brand_name, plan_id)`(기본 인자)를 부르고, `latest_revision` 이 `number` 0 이면서 아직 `pending` · `running` 인 것이 있으면
+   `python3 -c "import time; time.sleep(30)"` 로 기다렸다가 그 달들만 다시 부른다. 모든 달이 끝나면(`succeeded` · `failed` · `canceled`, 또는 `number` 1 이상) 7번.
    30분이 넘으면 「사용자에게 말할 때」대로 여쭙는다. 끝난 달만으로 만들라고 하면 아직 끝나지 않은 달은 7번의 `--months` 에서 빼고
-   `--skipped "<달>=계산이 30분 안에 끝나지 않음"` 으로 넘긴다.
+   `--skipped '<달>=계산이 30분 안에 끝나지 않음'` 으로 넘긴다.
 7. **보고서를 만든다.** 5 · 6번에서 뺀 달은 `--skipped` 로 넘겨 보고서의 「계산하지 못한 달」에 싣는다(달마다 하나씩, 여러 번 쓴다).
    ```
-   python3 assets/build_report.py --brand <브랜드> --cost <비용 지표> --outcome <성과 지표> --months <3번에서 확인한 달 가운데 5 · 6번에서 빼지 않은 달> [--skipped "<달>=<사유>"]...
+   python3 assets/build_report.py --brand '<브랜드>' --cost '<비용 지표>' --outcome '<성과 지표>' --months '<3번에서 확인한 달 가운데 5 · 6번에서 빼지 않은 달>' [--skipped '<달>=<사유>']...
    ```
-   남은 달이 없으면 `--months ""` 로 부른다(보고서 없이 `out` null 이 나온다).
-   - `missing_plans` 가 `errors` 와 함께 나오면 결과 조회가 오류로 끝난 것이다 — 그 메시지로 「실패하면」의 맞는 안내를 하고 멈춘다.
-     `errors` 없이 나오면 그 달의 `get_media_mix_plan` 을 한 번 더 부르고 다시 실행한다. 그래도 나오면 실패 7.
+   남은 달이 없으면 `--months ''` 로 부른다(보고서 없이 `out` null 이 나온다).
+   - `missing_plans` 가 나오면 그 달들의 `get_media_mix_plan` 을 한 번 더 부르고 다시 실행한다. 그래도 나오면, `errors` 가운데 그 달의 `plan_id` 오류가 있으면
+     결과 조회가 오류로 끝난 것이다 — 그 메시지로 「실패하면」의 맞는 안내를 하고 멈춘다. 없으면(다른 계획의 오류뿐이면) 실패 7.
    - `missing` 이 나오면 2번의 `get_ad_performance` 를 그 인자로 부르고 다시 실행한다. `errors` 가 나오면 그 메시지로 「실패하면」의 맞는 안내를 한다.
    - 종료 코드 2면 stderr 메시지를 쉬운 말로 전하고 멈춘다(저장된 응답이 2번과 달라진 경우다 — 2번부터 다시 하면 된다).
    - 출력 `out` 이 HTML 경로다(`~/Downloads/laighthouse-reports/{브랜드}_media-mix-backtest_{첫 달}_{마지막 달}.html`). 다른 위치를 말했으면 `--out <경로.html>`.

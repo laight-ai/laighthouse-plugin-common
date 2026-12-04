@@ -174,7 +174,8 @@ def test_a_plan_lookup_error_is_reported_instead_of_missing(tmp_path):
     save(tmp, 2, "get_media_mix_plan", {"plan_id": "a"}, "Error: media-mix is not enabled for this brand")
     out = run(tmp, "build_report.py", "--months", "2026-10")
     assert out["missing_plans"] == ["2026-10"]
-    assert out["errors"] == [{"call": "get_media_mix_plan", "response": "Error: media-mix is not enabled for this brand"}]
+    assert out["errors"] == [{"call": "get_media_mix_plan", "plan_id": "a",
+                              "response": "Error: media-mix is not enabled for this brand"}]
 
 
 def test_a_plan_without_backtest_is_not_used(tmp_path):
@@ -256,6 +257,18 @@ def test_skipped_months_are_listed_in_the_report(tmp_path):
     # 모든 달을 뺐으면 보고서 없이 사유만 낸다(빈 --months 로 죽지 않는다)
     out = run(tmp, "build_report.py", "--months", "", "--skipped", "2026-10=시작하지 못함")
     assert out["out"] is None and out["facts"]["failed"] == [{"target_month": "2026-10", "error": "시작하지 못함"}]
+
+
+def test_only_errors_of_plans_not_fetched_successfully_again_remain(tmp_path):
+    # 계획 a 는 오류 뒤 다시 불러 결과를 받았고, 계획 b 는 오류만 남았다 — b 의 오류만 plan_id 와 함께 낸다
+    tmp = str(tmp_path)
+    save(tmp, 1, "get_ad_performance", ad_call("2025-08-01", "2026-10-31"), envelope())
+    save(tmp, 2, "get_media_mix_plan", {"plan_id": "a"}, "Error: upstream timeout")
+    save(tmp, 3, "get_media_mix_plan", {"plan_id": "b"}, "Error: plan not found")
+    save(tmp, 4, "get_media_mix_plan", {"plan_id": "a"}, plan("2026-10"))
+    out = run(tmp, "build_report.py", "--months", "2026-09,2026-10")
+    assert out == {"missing_plans": ["2026-09"],
+                   "errors": [{"call": "get_media_mix_plan", "plan_id": "b", "response": "Error: plan not found"}]}
 
 
 def test_a_change_that_rounds_to_zero_has_no_minus_sign():
