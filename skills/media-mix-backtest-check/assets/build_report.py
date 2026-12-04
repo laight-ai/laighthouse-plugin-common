@@ -9,6 +9,8 @@ get_media_mix_reward_curves 응답을 읽는다.
 --skipped: 계산을 시작하지 못했거나 기다리다 뺀 달과 그 사유. 보고서의 「계산하지 못한 달」에 함께 싣는다.
 --no-promotions / --no-curves: list_promotions · get_media_mix_reward_curves 가 오류로 답했을 때. 저장 응답이 없는 것을
 부르라고 하지 않고 "확인하지 못함"으로 판정한다(오류 응답은 저장되지 않을 수 있다). 저장 응답이 있으면 그것을 쓴다.
+--analysis: 달마다 Claude가 쓴 분석 글 JSON 파일({"YYYY-MM": "글"}). 그 달 표 위에 싣는다. 처음 실행에서는 빼고,
+`facts`로 글을 쓴 뒤 같은 명령에 붙여 다시 실행한다.
 --months 가 비고 --skipped 만 있으면 보고서 없이 {"out": null, "facts": …}만 낸다.
 
 출력(JSON 한 줄):
@@ -18,6 +20,7 @@ get_media_mix_reward_curves 응답을 읽는다.
 - 아니면 {"out": HTML 경로(모두 실패면 null), "facts": {months, rows, risk_rows, …, failed}}
 """
 import argparse
+import json
 import os
 import re
 import sys
@@ -25,6 +28,20 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # -I 실행에서도 옆 모듈을 찾는다
 import backtest as bt  # noqa: E402
 import report_html  # noqa: E402
+
+
+def read_analysis(path):
+    """--analysis 파일 → {"YYYY-MM": 글}. 없으면 {}."""
+    if not path:
+        return {}
+    with open(path, encoding="utf-8") as f:
+        try:
+            data = json.load(f)
+        except ValueError as exc:
+            raise ValueError(f"--analysis 파일이 JSON이 아니다: {exc}") from None
+    if not isinstance(data, dict) or not all(isinstance(v, str) for v in data.values()):
+        raise ValueError('--analysis 파일은 {"YYYY-MM": "글"} 모양이어야 한다')
+    return {bt.parse_month(k.strip()): v for k, v in data.items()}
 
 
 def main(argv=None):
@@ -36,6 +53,7 @@ def main(argv=None):
     ap.add_argument("--skipped", action="append", default=[])
     ap.add_argument("--no-promotions", action="store_true")
     ap.add_argument("--no-curves", action="store_true")
+    ap.add_argument("--analysis")
     ap.add_argument("--out")
     ap.add_argument("--today", help="시험용(YYYY-MM-DD). 기본 오늘(KST)")
     a = ap.parse_args(argv)
@@ -50,7 +68,8 @@ def main(argv=None):
             bt.sr.emit({"out": None, "facts": bt.facts([], skipped)})
             return 0
         start, end = bt.window(months, today)
-    except ValueError as exc:
+        analysis = read_analysis(a.analysis)
+    except (ValueError, OSError) as exc:
         print(exc, file=sys.stderr)
         return 2
     recs = bt.sr.load_records(a.brand)
@@ -96,7 +115,7 @@ def main(argv=None):
         return 0
     promos = None if promo is None else bt.own_promotions(bt.sr.response_text(promo))
     done = [bt.judge_month(m, found[m], data, curves[m], promos) for m in ready]
-    page = report_html.render(a.brand, a.cost, a.outcome, done, failed)
+    page = report_html.render(a.brand, a.cost, a.outcome, done, failed, analysis)
     safe = re.sub(r'[\\/:*?"<>| ]', "_", a.brand)
     out = a.out or os.path.join(os.path.expanduser("~"), "Downloads", "laighthouse-reports",
                                 f"{safe}_media-mix-backtest_{months[0]}_{months[-1]}.html")
