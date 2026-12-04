@@ -149,11 +149,10 @@ def guide_data(ly_a_outcome=100e6):
     return data
 
 
-def guide_plan(proposal, budget=100e6, cur=None):
-    """get_media_mix_plan 응답. proposal: {매체: (제안 비용, 예측 성과)}."""
-    return {"plan_id": "g", "request": {"target_budget": budget}, "warnings": [], "fixed_media": [],
-            "summary": [{"media": m, "current": {"cost": (cur or {}).get(m, 0), "outcome": 0},
-                         "baseline": {"cost": c, "outcome": o}} for m, (c, o) in proposal.items()]}
+def guide_plan(proposal):
+    """get_media_mix_plan 응답(총예산 100M). proposal: {매체: (제안 비용, 예측 성과)}."""
+    return {"plan_id": "g", "request": {"target_budget": 100e6}, "warnings": [], "fixed_media": [],
+            "summary": [{"media": m, "baseline": {"cost": c, "outcome": o}} for m, (c, o) in proposal.items()]}
 
 
 # 총예산 100M → 100M(증감 0)이라 상대 변화 = 매체 증감률. A −20%, B +20%, C −20%, BRS +40%, D 새로 켬
@@ -517,7 +516,9 @@ def test_saved_curves_reach_the_saturation_check(tmp_path):
 
 def test_a_flat_curve_is_not_saturation():
     b = bt()
-    # 평균 효율이 어디서나 같으면 내려가는 구간이 없다 — 줄인 A를 포화로 참작하지 않는다
-    flat = {**CURVES, "A": {"cost": [0, 1e6, 2e6], "mean": [2, 2, 2]}}
-    a_row = next(i for i in b.judge_month("2026-10", guide_plan(PROPOSAL), guide_data(), flat, [])["media"] if i["media"] == "A")
-    assert not a_row["explained"] and "포화 아님" in a_row["reasons"][0][2]
+    # 평균 효율이 평평하거나 곡선 끝까지 오르면 내려가는 구간이 없다 — 제안 일평균(1,290,323)이 곡선 끝보다 커도 포화가 아니다
+    for mean in ([2, 2, 2], [1, 2, 3]):
+        curves = {**CURVES, "A": {"cost": [0, 2e5, 5e5], "mean": mean}}
+        a_row = next(i for i in b.judge_month("2026-10", guide_plan(PROPOSAL), guide_data(), curves, [])["media"] if i["media"] == "A")
+        assert not a_row["explained"]
+        assert "포화 아님(평균 효율이 곡선 끝 일 ₩500,000까지 내려가지 않음, 제안 일평균 ₩1,290,323)" in a_row["reasons"][0][2]

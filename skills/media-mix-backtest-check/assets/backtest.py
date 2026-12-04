@@ -215,11 +215,11 @@ def p90(values):
 
 
 def summary_rows(plan):
-    """{매체: {"current": 칸, "baseline": 칸}}. 칸은 {cost, outcome}."""
+    """{매체: {"baseline": {cost, outcome}}} — 예산안 제안. 기준월 실적은 광고 성과 응답(History)에서 읽는다."""
     rows = {}
     for r in plan.get("summary") or []:
-        rows[r.get("media")] = {k: {"cost": float((r.get(k) or {}).get("cost") or 0),
-                                    "outcome": float((r.get(k) or {}).get("outcome") or 0)} for k in ("current", "baseline")}
+        b = r.get("baseline") or {}
+        rows[r.get("media")] = {"baseline": {"cost": float(b.get("cost") or 0), "outcome": float(b.get("outcome") or 0)}}
     return rows
 
 
@@ -447,9 +447,12 @@ def _reasons(item, base, target, curve, promos, have_curves, days):
                 why = "프로모션 시기가 작년과 다름"
         note = None
         if why is None and cut:
-            peak, x = _peak(curve), item["proposed_cost"] / days
-            if peak is None:
+            top, x = _peak(curve), item["proposed_cost"] / days
+            peak, falls = top or (None, False)
+            if top is None:
                 note = "효율 곡선이 없어 포화를 확인하지 못함" if have_curves else "효율 곡선을 받지 못해 포화를 확인하지 못함"
+            elif not falls:
+                note = f"포화 아님(평균 효율이 곡선 끝 일 {fmt_won(peak)}까지 내려가지 않음, 제안 일평균 {fmt_won(x)})"
             elif x > peak and not peak:
                 why = f"포화 구간(효율 곡선의 평균 효율이 처음부터 내려가고, 제안 일평균은 {fmt_won(x)})"
             elif x > peak:
@@ -464,14 +467,17 @@ def _reasons(item, base, target, curve, promos, have_curves, days):
 
 
 def _peak(curve):
-    """평균 효율이 가장 높은 일 비용. 곡선이 없거나 모양이 다르면 None."""
+    """(평균 효율이 가장 높은 일 비용, 그 뒤에 평균 효율이 내려가는 점이 있는가). 곡선이 없거나 모양이 다르면 None."""
     if not isinstance(curve, dict):
         return None
     cost, mean = curve.get("cost"), curve.get("mean")
     if not isinstance(cost, list) or not isinstance(mean, list) or not cost or len(cost) != len(mean):
         return None
     valid = [i for i in range(len(mean)) if isinstance(mean[i], (int, float))]
-    return cost[max(valid, key=lambda i: (mean[i], i))] if valid else None   # 평평하면 마지막 점 — 내려가는 구간이 없다
+    if not valid:
+        return None
+    top = max(valid, key=lambda i: (mean[i], i))   # 같은 값이면 뒤쪽 — 평평한 구간은 내려가는 구간이 아니다
+    return cost[top], any(mean[i] < mean[top] for i in valid if i > top)
 
 
 def tally(months):
