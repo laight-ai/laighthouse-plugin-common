@@ -155,7 +155,7 @@ def plans(recs, cost_metric, outcome_metric, budgets):
         except ValueError:
             plan = None
         if not isinstance(plan, dict):
-            err = {"call": "get_media_mix_plan", "response": str(text).strip().split("\n", 1)[0][:300]}
+            err = {"call": "get_media_mix_plan", "plan_id": pid, "response": str(text).strip().split("\n", 1)[0][:300]}
             errors.setdefault(pid, [])
             if err not in errors[pid]:
                 errors[pid].append(err)

@@ -174,7 +174,8 @@ def test_a_plan_lookup_error_is_reported_instead_of_missing(tmp_path):
     save(tmp, 2, "get_media_mix_plan", {"plan_id": "a"}, "Error: media-mix is not enabled for this brand")
     out = run(tmp, "build_report.py", "--months", "2026-10")
     assert out["missing_plans"] == ["2026-10"]
-    assert out["errors"] == [{"call": "get_media_mix_plan", "response": "Error: media-mix is not enabled for this brand"}]
+    assert out["errors"] == [{"call": "get_media_mix_plan", "plan_id": "a",
+                              "response": "Error: media-mix is not enabled for this brand"}]
 
 
 def test_a_plan_without_backtest_is_not_used(tmp_path):
