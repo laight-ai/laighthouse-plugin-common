@@ -6,7 +6,7 @@
 요약 근거를 한 번에 만든다. prepare.py는 이 훅이 남긴 파일을 (도구 + 인자)로 골라 읽는다 — 모델이
 응답 원문을 읽거나 옮겨 적을 필요가 없다.
 
-- 저장 위치: <tmp>/laighthouse_mcp_responses/<session_id>/<ms>_<도구>.json
+- 저장 위치: <tmp>/laighthouse_mcp_responses/<session_id>/<ms>_<도구>.json(같은 밀리초에 이미 있으면 <ms>-<n>_<도구>.json)
 - 저장 형식: {tool_name, tool_input, saved_at, response}
 - 호스트가 큰 응답을 잘라 "… Output has been saved to <경로>" 안내만 넘기면 그 파일을 읽어 원본을
   저장한다. 읽지 못하면 안내문과 `spilled_path`를 남겨 prepare.py가 다시 시도하게 한다.
@@ -105,9 +105,18 @@ def main():
     session = "".join(c for c in str(data.get("session_id") or "nosession") if c.isalnum() or c in "-_") or "nosession"
     folder = os.path.join(ROOT, session)
     os.makedirs(folder, exist_ok=True)
-    name = "%d_%s.json" % (int(time.time() * 1000), rec["tool_name"].rsplit("__", 1)[-1])
-    with open(os.path.join(folder, name), "w", encoding="utf-8") as f:
-        json.dump(rec, f, ensure_ascii=False)
+    ms, tool = int(time.time() * 1000), rec["tool_name"].rsplit("__", 1)[-1]
+    for n in range(100):   # 한 메시지의 병렬 호출은 같은 밀리초에 저장될 수 있다 — 있는 파일을 덮어쓰지 않고 번호를 붙인다
+        name = "%d_%s.json" % (ms, tool) if n == 0 else "%d-%d_%s.json" % (ms, n, tool)
+        try:
+            f = open(os.path.join(folder, name), "x", encoding="utf-8")
+        except FileExistsError:
+            continue
+        with f:
+            json.dump(rec, f, ensure_ascii=False)
+        break
+    else:
+        return
     # 색인: 이 파일을 읽는 스크립트는 큰 응답 본문을 열지 않고 (도구 + 인자)로 고를 수 있다
     meta = {k: v for k, v in rec.items() if k != "response"}
     with open(os.path.join(folder, "index.jsonl"), "a", encoding="utf-8") as f:
