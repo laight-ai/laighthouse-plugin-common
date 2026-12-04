@@ -195,14 +195,29 @@ def test_a_plan_without_remainder_fill_is_not_used(tmp_path):
     assert run(tmp, "build_report.py", "--months", "2026-10", "--out", os.path.join(tmp, "r.html"))["out"]
 
 
-def test_only_a_plan_with_the_same_budget_and_no_excluded_media_is_used(tmp_path):
-    # 총예산이 다르거나 매체를 빼고 만든 계획은 같은 달 · 지표여도 쓰지 않는다(뺀 매체가 −100%로 판정된다)
+def test_a_plan_with_excluded_media_is_not_used(tmp_path):
+    # 매체를 빼고 만든 계획은 같은 달 · 지표여도 쓰지 않는다(뺀 매체가 −100%로 판정된다)
     tmp = str(tmp_path)
     save(tmp, 1, "get_ad_performance", ad_call("2025-09-01", "2026-10-31"), envelope())
     p = plan("2026-10")
-    save(tmp, 2, "get_media_mix_plan", {"plan_id": "a"}, {**p, "request": {**p["request"], "target_budget": 50_000_000}})
-    save(tmp, 3, "get_media_mix_plan", {"plan_id": "b"}, {**p, "request": {**p["request"], "excluded_media": ["메타"]}})
+    save(tmp, 2, "get_media_mix_plan", {"plan_id": "b"}, {**p, "request": {**p["request"], "excluded_media": ["메타"]}})
     assert run(tmp, "build_report.py", "--months", "2026-10")["missing_plans"] == ["2026-10"]
+
+
+def test_a_plan_with_the_same_budget_wins_but_another_budget_is_not_lost(tmp_path):
+    # 총예산이 같은 계획을 먼저 쓴다. 그 달 실적이 다시 받은 응답에서 1원 달라져도 계획을 버리지 않는다
+    tmp = str(tmp_path)
+    save(tmp, 1, "get_ad_performance", ad_call("2025-09-01", "2026-10-31"), envelope())
+    p = plan("2026-10")
+    save(tmp, 2, "get_media_mix_plan", {"plan_id": "a"}, p)
+    save(tmp, 3, "get_media_mix_plan", {"plan_id": "b"}, {**p, "request": {**p["request"], "target_budget": 50_000_000}})
+    out = run(tmp, "build_report.py", "--months", "2026-10", "--out", os.path.join(tmp, "r.html"))
+    assert out["facts"]["months"] == ["2026-10"]
+    assert "₩37,690,909" in open(out["out"], encoding="utf-8").read()   # 총예산이 같은 계획(a)을 골랐다
+    tmp2 = str(tmp_path / "other")
+    save(tmp2, 1, "get_ad_performance", ad_call("2025-09-01", "2026-10-31"), envelope())
+    save(tmp2, 2, "get_media_mix_plan", {"plan_id": "b"}, {**p, "request": {**p["request"], "target_budget": 37_690_910}})
+    assert run(tmp2, "build_report.py", "--months", "2026-10", "--out", os.path.join(tmp2, "r.html"))["facts"]["months"] == ["2026-10"]
 
 
 def test_a_result_beats_a_later_failure_of_the_same_month(tmp_path):
@@ -225,12 +240,18 @@ def test_a_failed_later_change_keeps_the_earlier_result(tmp_path):
 
 def test_skipped_months_are_listed_in_the_report(tmp_path):
     tmp = str(tmp_path)
-    save(tmp, 1, "get_ad_performance", ad_call("2025-09-01", "2026-10-31"), envelope())
+    save(tmp, 1, "get_ad_performance", ad_call("2025-08-01", "2026-10-31"), envelope())
     save(tmp, 2, "get_media_mix_plan", {"plan_id": "a"}, plan("2026-10"))
     out = run(tmp, "build_report.py", "--months", "2026-10", "--skipped", "2026-08=계산이 30분 안에 끝나지 않음",
               "--out", os.path.join(tmp, "r.html"))
     assert out["facts"]["failed"] == [{"target_month": "2026-08", "error": "계산이 30분 안에 끝나지 않음"}]
     assert "계산이 30분 안에 끝나지 않음" in open(out["out"], encoding="utf-8").read()
+    # --months 에도 있는 달은 그쪽 결과를 쓰고 --skipped 는 무시한다(사유가 없는 실패와 섞여도 죽지 않는다)
+    save(tmp, 3, "get_media_mix_plan", {"plan_id": "c"}, {**plan("2026-09", status="canceled"),
+                                                       "latest_revision": {"number": 0, "status": "canceled", "error": None}})
+    out = run(tmp, "build_report.py", "--months", "2026-09,2026-10", "--skipped", "2026-09=x",
+              "--out", os.path.join(tmp, "r2.html"))
+    assert out["facts"]["failed"] == [{"target_month": "2026-09", "error": None}]
     # 모든 달을 뺐으면 보고서 없이 사유만 낸다(빈 --months 로 죽지 않는다)
     out = run(tmp, "build_report.py", "--months", "", "--skipped", "2026-10=시작하지 못함")
     assert out["out"] is None and out["facts"]["failed"] == [{"target_month": "2026-10", "error": "시작하지 못함"}]

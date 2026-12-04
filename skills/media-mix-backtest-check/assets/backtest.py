@@ -141,8 +141,9 @@ def won(v):
 def plans(recs, cost_metric, outcome_metric, budgets):
     """({달: 쓸 backtest 계획}, [조회 오류 응답]). budgets는 {대상 달: 총예산(원)}이다.
 
-    대상 달 · 두 지표 · 총예산이 같고, 매체를 빼지 않았고, 잔여 예산을 채운(fill_remainder가 false가 아닌) 계획만 본다.
-    결과가 있는 계획을 끝내 실패한 계획보다 먼저 고르고, 같으면 나중에 저장된 것을 쓴다. 계산 중인 것은 뺀다.
+    대상 달 · 두 지표가 같고, 매체를 빼지 않았고, 잔여 예산을 채운(fill_remainder가 false가 아닌) 계획만 본다.
+    결과가 있는 계획을 끝내 실패한 계획보다 먼저, 그다음 총예산이 같은 계획을 먼저 고르고, 같으면 나중에 저장된 것을 쓴다.
+    총예산이 달라도 버리지는 않는다 — 3번 뒤 광고 성과를 다시 받아 그 달 실적이 조금 바뀌어도 계획을 잃지 않게 한다. 계산 중인 것은 뺀다.
     """
     out, rank, errors = {}, {}, []
     for rec in recs:
@@ -164,12 +165,13 @@ def plans(recs, cost_metric, outcome_metric, budgets):
         month = req.get("target_month")
         if req.get("cost_metric") != cost_metric or req.get("outcome_metric") != outcome_metric or month not in budgets:
             continue
-        if req.get("target_budget") != budgets[month] or req.get("excluded_media"):
+        if req.get("excluded_media"):
             continue
         if plan.get("fill_remainder") is False:   # 잔여 예산을 채우지 않은 배분은 점검 기준(채운 배분)과 다르다
             continue
-        r = 2 if has_result(plan) else 1 if gave_up(plan) else 0
-        if r and r >= rank.get(month, 0):
+        state = 2 if has_result(plan) else 1 if gave_up(plan) else 0
+        r = (state, req.get("target_budget") == budgets[month])
+        if state and r >= rank.get(month, (0, False)):
             out[month], rank[month] = plan, r
     return out, errors
 

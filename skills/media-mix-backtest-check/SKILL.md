@@ -80,6 +80,7 @@ metadata:
    - 도구가 `backtest` 인자를 모른다고 거절하면 실패 1.
    - `Unknown brand` 면 실패 2, 권한 · 미디어믹스 꺼짐 · 마트 없음이면 실패 3 — 다른 달도 시작하지 않고 멈춘다.
    - 기준 달이 아직 끝나지 않았다는 거절이면 그 달만 실패 4로 알리고, 다른 달을 고르실지 여쭙는다(고르면 그 달로 2번부터).
+     고르지 않으면 그 달은 7번의 `--months` 에서 빼고 `--skipped "<달>=기준 달이 아직 끝나지 않음"` 으로 넘긴다.
    - 그 밖의 오류면 그 달은 시작하지 못한 것이다 — 7번의 `--months` 에서 빼고 `--skipped "<달>=<오류 원문>"` 으로 넘긴다.
 6. **끝날 때까지 기다린다.** 달마다 `get_media_mix_plan(brand_name, plan_id)`(기본 인자)를 부르고, `latest_revision.status` 가 아직 `pending` · `running` 인 것이 있으면
    `python3 -c "import time; time.sleep(30)"` 로 기다렸다가 그 달들만 다시 부른다. 모든 달이 `succeeded` · `failed` · `canceled` 가 되면 7번.

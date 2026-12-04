@@ -35,7 +35,8 @@ def main(argv=None):
     today = bt.date.fromisoformat(a.today) if a.today else bt.kst_today()
     try:
         months = sorted({bt.parse_month(m.strip()) for m in a.months.split(",") if m.strip()})
-        skipped = sorted((bt.parse_month(k.strip()), v.strip()) for k, _, v in (x.partition("=") for x in a.skipped))
+        skipped = {bt.parse_month(k.strip()): v.strip() for k, _, v in (x.partition("=") for x in a.skipped)}
+        skipped = sorted((m, why) for m, why in skipped.items() if m not in months)   # --months 에 있는 달은 그쪽 결과를 쓴다
         if not months:
             if not skipped:
                 raise ValueError("--months 가 비었다")
@@ -64,7 +65,8 @@ def main(argv=None):
         bt.sr.emit({"missing_plans": missing, **({"errors": errors} if errors else {})})
         return 0
     done = [bt.judge_month(m, found[m], data) for m in months if bt.has_result(found[m])]
-    failed = sorted([(m, bt.plan_error(found[m])) for m in months if not bt.has_result(found[m])] + skipped)
+    failed = sorted([(m, bt.plan_error(found[m])) for m in months if not bt.has_result(found[m])] + skipped,
+                    key=lambda x: x[0])
     if not done:
         bt.sr.emit({"out": None, "facts": bt.facts([], bt.count([]), failed)})
         return 0
