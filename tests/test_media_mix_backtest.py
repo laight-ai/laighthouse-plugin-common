@@ -133,7 +133,10 @@ def test_report_asks_for_promotions_and_curves_then_writes_the_page(tmp_path):
     assert out["facts"]["months"] == ["2026-10"] and out["facts"]["rows"] == 3   # 검색 · 쿠팡 · 메타
     page = open(out["out"], encoding="utf-8").read()
     assert "프로모션: 일정을 확인하지 못했습니다." in page
-    assert "예측 vs 실제" in page and "uplift" in page and "모델이 틀렸다는 뜻이 아니라" in page
+    assert "예측 vs 실제" in page and "uplift" in page
+    assert "<h1>점검브랜드 예산안 백테스트 타당성 점검(2026년 10월)</h1>" in page
+    assert "읽기 전에" not in page and "점검한 달" not in page
+    assert "<th class='num'>M-1 실집행</th><th class='num'>예산안 제안</th><th class='num'>증감률</th>" in page
 
 
 def guide_data(ly_a_outcome=100e6):
@@ -169,6 +172,18 @@ def bt():
     sys.path.insert(0, ASSETS)
     import backtest
     return backtest
+
+
+def test_report_puts_fixed_media_last_and_marks_changes_with_arrows():
+    b = bt()
+    import report_html
+    j = b.judge_month("2026-10", guide_plan(PROPOSAL), guide_data(), CURVES, [])
+    page = report_html.render(BRAND, "광고비", "매출", [j], [])
+    names = [r.split("<td>", 1)[1].split("<", 1)[0] for r in page[page.index("<tbody>"):page.index("</tbody>")].split("<tr")[1:]]
+    assert names[-1] == "BRS" and "BRS" not in names[:-1]   # 정액제는 맨 아래
+    # A: 50M → 40M(−20.0%), 총예산 100M 그대로라 상대 −20.0%p. BRS: 5M → 7M(+40.0%)
+    assert "<span class='down'>▼20.0%</span></td><td class='num'><span class='down'>▼20.0%p</span>" in page
+    assert "<span class='up'>▲40.0%</span>" in page
 
 
 def test_guideline_verdicts_and_reasons():
