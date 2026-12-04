@@ -24,6 +24,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # -I 실행에서도 옆 모듈을 찾는다
 import backtest as bt  # noqa: E402
+import report_html  # noqa: E402
 
 
 def main(argv=None):
@@ -94,7 +95,7 @@ def main(argv=None):
         return 0
     promos = None if promo is None else bt.own_promotions(bt.sr.response_text(promo))
     done = [bt.judge_month(m, found[m], data, curves[m], promos) for m in ready]
-    page = bt.render(a.brand, a.cost, a.outcome, done, failed)
+    page = report_html.render(a.brand, a.cost, a.outcome, done, failed)
     safe = re.sub(r'[\\/:*?"<>| ]', "_", a.brand)
     out = a.out or os.path.join(os.path.expanduser("~"), "Downloads", "laighthouse-reports",
                                 f"{safe}_media-mix-backtest_{months[0]}_{months[-1]}.html")

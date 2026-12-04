@@ -1,6 +1,6 @@
 """저장 훅 응답 읽기 — 이 폴더 밖 모듈 없이 동작하는 최소 부품.
 
-저장 위치·형식은 ``hooks/save_responses.py``와 같다: ``<tmp>/laighthouse_mcp_responses/<session>/<ms>_<도구>.json``에
+저장 위치·형식은 ``hooks/save_responses.py``와 같다: ``<tmp>/laighthouse_mcp_responses/<session>/<ms>_<도구>.json(같은 밀리초면 <ms>-<n>_<도구>.json)``에
 ``{tool_name, tool_input, saved_at, response}``.
 
 - :func:`response_text`: 레코드 → 응답 본문(호스트가 잘라 둔 파일·``{"result": …}`` 래퍼 처리).

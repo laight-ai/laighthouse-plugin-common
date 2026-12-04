@@ -180,7 +180,7 @@ def test_guideline_verdicts_and_reasons():
     v = {m: tuple(rows[m][k]["verdict"] for k in ("c1", "c2", "c3")) for m in "ABCD"}
     # A: 개선인데 −20%p → 기준 1 위험. 과거 12개월 상대 변화가 모두 0(최댓값 0)이라 0.2는 기준 2 위험. 작년 흐름은 같은 방향(0)
     assert v["A"] == ("위험", "위험", "정상")
-    # B: 악화인데 +20%p → 위험 · 위험. 작년 상대 0 vs 올해 +20%p — 방향은 다르지만 차이가 20%p를 넘지 않는다
+    # B: 악화인데 +20%p → 위험 · 위험. 작년 상대 변화가 0이라 방향이 없어 기준 3은 정상
     assert v["B"] == ("위험", "위험", "정상")
     # C: 보합이라 기준 1은 보지 않는다. 작년 효율 +50%인데 −20%p(−10%p 초과)라 기준 3 위험
     assert v["C"] == ("해당 없음", "위험", "위험")
@@ -449,3 +449,25 @@ def test_tool_errors_that_were_not_saved_can_be_skipped(tmp_path):
     out = run(tmp, "build_report.py", "--months", "2026-10", "--no-promotions", "--no-curves", "--out", os.path.join(tmp, "r.html"))
     assert out["facts"]["months"] == ["2026-10"]
     assert "프로모션: 일정을 확인하지 못했습니다." in open(out["out"], encoding="utf-8").read()
+
+
+def test_fixed_media_and_promotion_without_a_type():
+    b = bt()
+    # 유형이 빈 프로모션은 자사로 본다 — 기준월(2026-09) 프로모션이라 A의 기준 1 개선은 일회성으로 참작한다
+    promos = b.own_promotions(json.dumps([{"title": "추석 세일", "start_date": "2026-09-10", "end_date": "2026-09-20"}]))
+    plan = guide_plan({**PROPOSAL, "BRS": (4e6, 40e6), "D": (8e6, 10e6)})   # BRS 5M → 4M(비중 5% → 4%)
+    rows = {i["media"]: i for i in b.judge_month("2026-10", plan, guide_data(), CURVES, promos)["media"]}
+    assert rows["A"]["reasons"][0][2] == "효율이 개선 중인데 상대 -20.0%p — 참작: 기준월 프로모션 「추석 세일」로 일회성 개선일 수 있음"
+    # 정액제 비중이 줄었으면 "늘어난 비중을 내준 매체"가 없다
+    assert rows["BRS"]["source"] is None
+    # 네이버 브랜드검색은 표기가 달라도 정액제다. 비슷한 이름은 아니다
+    assert b.is_fixed("NAVER_BRS", {}) and b.is_fixed("네이버 브랜드검색", {}) and not b.is_fixed("BRSX", {})
+    assert not b.is_fixed("카카오 브랜드검색", {}) and b.is_fixed("META", {"fixed_media": ["META"]})
+
+
+def test_a_medium_turned_off_is_a_risk():
+    b = bt()
+    rows = {i["media"]: i for i in b.judge_month("2026-10", guide_plan({**PROPOSAL, "C": (0, 0), "D": (17e6, 30e6)}),
+                                                    guide_data(), CURVES, [])["media"]}
+    assert rows["C"]["c2"] == {"verdict": "위험", "kind": "off"}
+    assert rows["C"]["reasons"][0][2] == "기준월에 쓴 매체를 0원으로 끔 — 설명 불가"
