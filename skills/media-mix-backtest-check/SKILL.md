@@ -6,7 +6,7 @@ description: >
   매체별 배분이 그 시점까지의 효율 추세 · 평소 월간 변동 폭 · 작년 같은 시기 흐름에 비춰 상식적으로 말이 되는지 판정한 HTML 보고서를 만든다.
   대상 달의 실제 성과와 맞춰 보는 성과 검증이 아니다.
 metadata:
-  version: "4.6.0"
+  version: "5.0.0"
 ---
 
 > ⚡ thinking은 짧게. 지표 고르기 → `prepare.py` → 광고 성과 1회 → 대상 달 확인 → 예산안 계산(달마다) → `build_report.py` → 게시, 이 순서로만 진행한다.
@@ -29,8 +29,8 @@ metadata:
 > 🚫 **숫자는 `prepare.py` · `build_report.py` 출력만 쓴다.** MCP 응답 원문은 읽거나 옮겨 적지 않는다 — 저장 훅이 파일로 남기고 스크립트가 읽는다.
 > 판정 · 증감률 · 총예산을 직접 계산하지 않는다.
 >
-> 🚫 `create_media_mix_job` 은 **쓰기**다(한 건에 1~수 분 계산이 돈다). 대상 달 · 지표 · 총예산을 보여 주고 사용자가 동의하기 전에는 부르지 않는다.
-> 부를 때는 **늘 `backtest: true`** 다. false로 부르면 오늘 기준 예산안이 되어 점검이 되지 않는다.
+> 🚫 `start_media_mix_plan` 은 **쓰기**다(한 건에 1~수 분 계산이 돈다). 대상 달 · 지표 · 총예산을 보여 주고 사용자가 동의하기 전에는 부르지 않는다.
+> 부를 때는 **늘 `backtest: true`** 다. 빼면 오늘 기준 예산안이 되어 점검이 되지 않는다. 피드백 · 되돌리기 · 잔여 예산 채우기 도구는 쓰지 않는다.
 >
 > 🚫 판정 결과로 모델이 틀렸다거나 요구사항을 바꿔야 한다고 단정하지 않는다. 판정만 전하고 판단은 사용자에게 맡긴다.
 
@@ -39,7 +39,7 @@ metadata:
 
 ## 사용자에게 말할 때
 
-사용자는 개발자가 아니다. job · 큐 · id · 상태값(`pending`·`running` 등) · 도구 이름 · 스크립트 이름을 말하지 않는다.
+사용자는 개발자가 아니다. 큐 · id · 상태값(`pending`·`running` 등) · 도구 이름 · 스크립트 이름을 말하지 않는다.
 계산 하나는 "백테스트 예산안 계산"이라고 부른다. 비용은 모두 VAT 제외 Net이다.
 
 | 때 | 이렇게 말한다 |
@@ -70,22 +70,22 @@ metadata:
 
    표 위에 지표(`{비용 지표} · {성과 지표}`)를 적고, 표 아래에 "총예산은 그 달에 실제로 쓴 금액이고 판정에는 쓰지 않습니다.
    이대로 맞으면 '진행'이라고 답해 주세요. 다른 달을 보고 싶으시면 말씀해 주세요."라고 묻는다. 달을 바꾸면 그 달로 2번을 다시 한다.
-4. **이미 계산한 결과가 있는지 본다.** `list_media_mix_jobs(brand_name)` 를 1회 부른다(도구가 없으면 건너뛴다). `request` 가 대상 달 · 두 지표 ·
-   `target_budget` 이 같고 `backtest` 가 true 이며 `status` 가 `succeeded` 인 것이 있으면 그 달은 새로 계산하지 않고 6번에서 그 `id` 를 쓴다.
-5. **계산을 시작한다.** 나머지 대상 달마다 `create_media_mix_job(brand_name, target_month, cost_metric, outcome_metric, target_budget=budget, backtest=true)` 를
-   한 메시지에서 함께 부른다. 「사용자에게 말할 때」대로 시작을 알린다.
-   - `created: false` 면 같은 계산이 이미 돌고 있는 것이다 — 그 `id` 를 그대로 쓴다.
-   - `status: "failed"` 와 `error` 가 오면 그 달은 시작하지 못한 것이다 — 보고서의 「계산하지 못한 달」에 남기도록 나머지로 계속한다.
+4. **이미 계산한 결과가 있는지 본다.** `list_media_mix_plans(brand_name)` 를 1회 부른다(도구가 없으면 건너뛴다). `request` 가 대상 달 · 두 지표 ·
+   `target_budget` 이 같고 `backtest` 가 true 이며 `latest_revision.status` 가 `succeeded` 인 것이 있으면 그 달은 새로 계산하지 않고 6번에서 그 `plan_id` 를 쓴다.
+5. **계산을 시작한다.** 나머지 대상 달마다 `start_media_mix_plan(brand_name, target_month, cost_metric, outcome_metric, target_budget=budget, backtest=true)` 를
+   한 메시지에서 함께 부른다(`excluded_media` 는 넘기지 않는다). 「사용자에게 말할 때」대로 시작을 알린다.
    - 도구가 `backtest` 인자를 모른다고 거절하면 실패 1.
-6. **끝날 때까지 기다린다.** 달마다 `get_media_mix_job(brand_name, job_id)`(기본 인자)를 부르고, 아직 `pending` · `running` 인 것이 있으면
+   - 그 밖의 오류가 오면 그 달은 시작하지 못한 것이다 — 7번의 `--months` 에서 그 달을 빼고, 완료 메시지의 "계산하지 못한 달"에 오류 원문을 적는다.
+     모든 달이 시작하지 못했으면 오류 원문을 전하고 멈춘다.
+6. **끝날 때까지 기다린다.** 달마다 `get_media_mix_plan(brand_name, plan_id)`(기본 인자)를 부르고, `latest_revision.status` 가 아직 `pending` · `running` 인 것이 있으면
    `python3 -c "import time; time.sleep(30)"` 로 기다렸다가 그 달들만 다시 부른다. 모든 달이 `succeeded` · `failed` · `canceled` 가 되면 7번.
    30분이 넘으면 「사용자에게 말할 때」대로 여쭙는다.
 7. **보고서를 만든다.**
    ```
    python3 assets/build_report.py --brand <브랜드> --cost <비용 지표> --outcome <성과 지표> --months <3번에서 확인한 달들>
    ```
-   - `missing_jobs` 가 `errors` 와 함께 나오면 결과 조회가 오류로 끝난 것이다 — 그 메시지로 「실패하면」의 맞는 안내를 하고 멈춘다.
-     `errors` 없이 나오면 그 달의 `get_media_mix_job` 을 한 번 더 부르고 다시 실행한다. 그래도 나오면 실패 7.
+   - `missing_plans` 가 `errors` 와 함께 나오면 결과 조회가 오류로 끝난 것이다 — 그 메시지로 「실패하면」의 맞는 안내를 하고 멈춘다.
+     `errors` 없이 나오면 그 달의 `get_media_mix_plan` 을 한 번 더 부르고 다시 실행한다. 그래도 나오면 실패 7.
    - `missing` 이 나오면 2번의 `get_ad_performance` 를 그 인자로 부르고 다시 실행한다. `errors` 가 나오면 그 메시지로 「실패하면」의 맞는 안내를 한다.
    - 종료 코드 2면 stderr 메시지를 쉬운 말로 전하고 멈춘다(저장된 응답이 2번과 달라진 경우다 — 2번부터 다시 하면 된다).
    - 출력 `out` 이 HTML 경로다(`~/Downloads/laighthouse-reports/{브랜드}_media-mix-backtest_{첫 달}_{마지막 달}.html`). 다른 위치를 말했으면 `--out <경로.html>`.
@@ -109,12 +109,12 @@ metadata:
 
 | 번호 | 언제 | 안내 |
 |---|---|---|
-| 실패 1 | `create_media_mix_job` 이 없거나 `backtest` 인자를 거절한다 | 이 서버에는 아직 백테스트 예산안 계산이 배포되지 않았다 |
+| 실패 1 | `start_media_mix_plan` · `get_media_mix_plan` 이 없거나 `backtest` 인자를 거절한다 | 이 서버에는 아직 백테스트 예산안 계산이 배포되지 않았다 |
 | 실패 2 | 도구 오류 `Unknown brand` | `get_brand_list` 로 가장 비슷한 이름을 찾아 맞는지 묻는다(`shared/references/mcp-tools.md` 공통 규칙과 같다). 확인되면 그 이름으로 1번부터 |
 | 실패 3 | 권한 · 미디어믹스 꺼짐 · 마트 없음 오류 | 오류 메시지를 그대로 전하고, 관리자에게 미디어믹스 사용 설정을 확인하게 한다 |
 | 실패 4 | 기준 달이 아직 끝나지 않았다는 거절 | 그 달은 점검할 수 없다 — 3번에서 다른 달을 고르게 한다 |
 | 실패 5 | 그 밖의 도구 오류 | 오류 메시지를 그대로 전한다. 같은 호출을 되풀이하지 않는다 |
-| 실패 7 | 다시 불러도 `missing` · `missing_jobs` 가 나온다 | 응답이 파일로 저장되지 않았다(플러그인 저장 훅이 동작하지 않음). 플러그인 설치 · 활성화를 확인하게 한다 |
+| 실패 7 | 다시 불러도 `missing` · `missing_plans` 가 나온다 | 응답이 파일로 저장되지 않았다(플러그인 저장 훅이 동작하지 않음). 플러그인 설치 · 활성화를 확인하게 한다 |
 | 실패 8 | `python3` 가 없다 | python3(3.9 이상)가 필요하다고 알린다 |
 
 ## 완료 메시지 형식

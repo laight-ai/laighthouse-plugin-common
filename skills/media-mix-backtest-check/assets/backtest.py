@@ -1,7 +1,8 @@
 """미디어믹스 예산안 백테스트 타당성 점검 — prepare.py·build_report.py가 쓰는 본체.
 
-과거 대상 달마다 backtest 예산안(get_media_mix_job의 `optimized`)을 기준 달 실적(`current`)과 견주어, 그 시점까지의
+과거 대상 달마다 backtest 예산안(get_media_mix_plan의 `baseline`)을 기준 달 실적(`current`)과 견주어, 그 시점까지의
 데이터에 비춰 말이 되는지 세 기준으로 판정한다. 대상 달의 실제 성과와는 맞춰 보지 않는다(성과 검증이 아니다).
+`baseline` 은 잔여 예산을 채운 배분(계획 기본값)이다 — 다음 달 예산 계획에서 사용자가 받는 배분을 그대로 점검한다.
 
 - ① 추세: 기준 달까지 최근 3개월 효율(성과 ÷ 비용) 추세와 제안 증감 방향이 어긋나면 "설명 필요"
 - ② 변동 폭: 제안 증감률이 그 매체의 최근 12개월 월간 증감률 범위를 벗어나면 "범위 밖"(±30%는 참고선)
@@ -137,30 +138,38 @@ def won(v):
     return int(Decimal(str(v)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
-def jobs(recs, cost_metric, outcome_metric):
-    """({달: 가장 최근의 끝난 backtest 결과}, [조회 오류 응답]). 계산 중인 것은 뺀다."""
+def plans(recs, cost_metric, outcome_metric):
+    """({달: 가장 최근의 끝난 backtest 계획}, [조회 오류 응답]). 계산 중인 것은 뺀다."""
     out, errors = {}, []
     for rec in recs:
-        if rec["_tool"] != "get_media_mix_job":
+        if rec["_tool"] != "get_media_mix_plan":
             continue
         text = sr.response_text(rec)
         try:
-            job = json.loads(text)
+            plan = json.loads(text)
         except ValueError:
-            job = None
-        if not isinstance(job, dict):
-            err = {"call": "get_media_mix_job", "response": str(text).strip().split("\n", 1)[0][:300]}
+            plan = None
+        if not isinstance(plan, dict):
+            err = {"call": "get_media_mix_plan", "response": str(text).strip().split("\n", 1)[0][:300]}
             if err not in errors:
                 errors.append(err)
             continue
-        req = job.get("request") if isinstance(job, dict) else None
+        req = plan.get("request")
         if not isinstance(req, dict) or not req.get("backtest"):
             continue
         if req.get("cost_metric") != cost_metric or req.get("outcome_metric") != outcome_metric:
             continue
-        if job.get("status") in ("succeeded", "failed", "canceled"):
-            out[req.get("target_month")] = job
+        if status(plan) in ("succeeded", "failed", "canceled"):
+            out[req.get("target_month")] = plan
     return out, errors
+
+
+def status(plan):
+    return (plan.get("latest_revision") or {}).get("status")
+
+
+def plan_error(plan):
+    return (plan.get("latest_revision") or {}).get("error") or plan.get("error")
 
 
 # ── 판정 ────────────────────────────────────────────────────────────────
@@ -174,22 +183,29 @@ def direction(change):
     return 1 if change >= DEAD else -1 if change <= -DEAD else 0
 
 
-def summary_rows(job):
+def summary_rows(plan):
+    """{매체: {"current": 칸, "baseline": 칸}}. 칸은 {cost, outcome, outcome_per_cost}(비용이 0이면 효율은 None)."""
     rows = {}
-    for r in job.get("summary") or []:
-        rows.setdefault(r.get("media"), {})[r.get("kind")] = r
+    for r in plan.get("summary") or []:
+        rows[r.get("media")] = {k: _cell(r.get(k)) for k in ("current", "baseline")}
     return rows
 
 
-def judge_month(target, job, data):
+def _cell(c):
+    c = c or {}
+    cost, outcome = float(c.get("cost") or 0), float(c.get("outcome") or 0)
+    return {"cost": cost, "outcome": outcome, "outcome_per_cost": outcome / cost if cost else None}
+
+
+def judge_month(target, plan, data):
     base = shift(target, -1)
-    rows = summary_rows(job)
+    rows = summary_rows(plan)
     media = sorted((m for m in rows if m != "*"),
-                   key=lambda m: (-float((rows[m].get("optimized") or {}).get("cost") or 0), m))
+                   key=lambda m: (-rows[m]["baseline"]["cost"], m))
     out = []
     for m in media:
-        cur, opt = rows[m].get("current") or {}, rows[m].get("optimized") or {}
-        c0, c1 = float(cur.get("cost") or 0), float(opt.get("cost") or 0)
+        cur, opt = rows[m]["current"], rows[m]["baseline"]
+        c0, c1 = cur["cost"], opt["cost"]
         hist = data.get(m, {})
         cost = {k: v[0] for k, v in hist.items()}
         change = pct(c1, c0)
@@ -201,10 +217,9 @@ def judge_month(target, job, data):
             item.update(small=False, trend=_trend(base, hist, change, item), swing=_swing(base, cost, c0, change),
                         season=_season(target, cost, change))
         out.append(item)
-    total = rows.get("*", {})
-    return {"target_month": target, "base_month": base, "budget": (job.get("request") or {}).get("target_budget"),
-            "base_total": float((total.get("current") or {}).get("cost") or 0),
-            "proposed_total": float((total.get("optimized") or {}).get("cost") or 0), "media": out}
+    total = rows.get("*") or {"current": _cell(None), "baseline": _cell(None)}
+    return {"target_month": target, "base_month": base, "budget": (plan.get("request") or {}).get("target_budget"),
+            "base_total": total["current"]["cost"], "proposed_total": total["baseline"]["cost"], "media": out}
 
 
 def _trend(base, hist, change, item):

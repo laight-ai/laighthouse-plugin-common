@@ -1,4 +1,4 @@
-"""media-mix-backtest-check 스킬: 저장된 응답으로 대상 달 · 총예산을 고르고, backtest 결과를 세 기준으로 판정하는지 검사한다.
+"""media-mix-backtest-check 스킬: 저장된 응답으로 대상 달 · 총예산을 고르고, backtest 계획 결과를 세 기준으로 판정하는지 검사한다.
 
 기대값은 아래 픽스처에서 손으로 계산한 값이다(주석에 계산을 적었다).
 """
@@ -39,17 +39,20 @@ def envelope():
             "time_grain": "month", "dimensions": ["media"], "metrics": ["광고비", "매출"], "rows": ad_rows()}
 
 
-def job(target, status="succeeded"):
-    def row(kind, media, cost, outcome):
-        return {"kind": kind, "media": media, "cost": cost, "outcome": outcome, "outcome_per_cost": outcome / cost}
-    summary = [row("current", "검색", 4_000_000, 20_000_000), row("optimized", "검색", 2_000_000, 12_000_000),
-               row("current", "쿠팡", 12_000_000, 30_000_000), row("optimized", "쿠팡", 18_000_000, 40_000_000),
-               row("current", "메타", 21_000_000, 60_000_000), row("optimized", "메타", 21_500_000, 61_000_000),
-               row("current", "*", 37_000_000, 110_000_000), row("optimized", "*", 41_500_000, 113_000_000)]
+def plan(target, status="succeeded", backtest=True):
+    """get_media_mix_plan 응답. summary 행마다 current(기준 달 실적) · baseline(예산안 제안)이 {cost, outcome}으로 온다."""
+    def row(media, cur, base):
+        return {"media": media, "current": {"cost": cur[0], "outcome": cur[1]},
+                "baseline": {"cost": base[0], "outcome": base[1]}, "plan": {"cost": base[0], "outcome": base[1]}}
+    summary = [row("검색", (4_000_000, 20_000_000), (2_000_000, 12_000_000)),
+               row("쿠팡", (12_000_000, 30_000_000), (18_000_000, 40_000_000)),
+               row("메타", (21_000_000, 60_000_000), (21_500_000, 61_000_000)),
+               row("*", (37_000_000, 110_000_000), (41_500_000, 113_000_000))]
     ok = status == "succeeded"
-    return {"id": "j-" + target, "status": status, "error": None if ok else "학습 데이터 부족",
+    return {"plan_id": "p-" + target, "latest_revision": {"number": 0, "status": status,
+                                                         "error": None if ok else "학습 데이터 부족"},
             "request": {"target_month": target, "cost_metric": "광고비", "outcome_metric": "매출",
-                        "target_budget": 41_500_000, "backtest": True},
+                        "target_budget": 41_500_000, "backtest": backtest},
             "summary": summary if ok else None}
 
 
@@ -102,15 +105,15 @@ def test_a_month_that_has_not_ended_is_refused(tmp_path):
 def test_report_flags_each_check(tmp_path):
     tmp = str(tmp_path)
     save(tmp, 1, "get_ad_performance", ad_call("2025-09-01", "2026-10-31"), envelope())
-    assert run(tmp, "build_report.py", "--months", "2026-10")["missing_jobs"] == ["2026-10"]
-    save(tmp, 2, "get_media_mix_job", {"job_id": "j-2026-10"}, {**job("2026-10"), "status": "running", "summary": None})
-    assert run(tmp, "build_report.py", "--months", "2026-10")["missing_jobs"] == ["2026-10"]   # 계산 중은 결과로 치지 않는다
-    save(tmp, 3, "get_media_mix_job", {"job_id": "j-2026-10"}, job("2026-10"))
+    assert run(tmp, "build_report.py", "--months", "2026-10")["missing_plans"] == ["2026-10"]
+    save(tmp, 2, "get_media_mix_plan", {"plan_id": "p-2026-10"}, plan("2026-10", status="running"))
+    assert run(tmp, "build_report.py", "--months", "2026-10")["missing_plans"] == ["2026-10"]   # 계산 중은 결과로 치지 않는다
+    save(tmp, 3, "get_media_mix_plan", {"plan_id": "p-2026-10"}, plan("2026-10"))
     out = run(tmp, "build_report.py", "--months", "2026-10", "--out", os.path.join(tmp, "r.html"))
     flags = {(f["media"], f["check"]): f for f in out["facts"]["flagged"]}
 
     # ① 검색: 효율(Net) 2026-07 16.5M ÷ 5.45M = 3.03 → 2026-09 15.64M ÷ 4.55M = 3.44(+13.7%, 개선)인데 −50% —
-    #    job의 평균 효율이 20/4 = 5.00 → 12/2 = 6.00으로 오른다
+    #    계획의 평균 효율이 20/4 = 5.00 → 12/2 = 6.00으로 오른다
     assert flags[("검색", "trend")]["verdict"] == "설명 필요" and "5.00에서 6.00까지" in flags[("검색", "trend")]["note"]
     # ① 쿠팡: 효율 35M ÷ 12M = 2.92 → 32M ÷ 12.4M = 2.58(−11.5%, 악화)인데 +50% — 평균 효율 2.50 → 2.22
     assert flags[("쿠팡", "trend")]["verdict"] == "설명 필요" and "2.50에서 2.22까지" in flags[("쿠팡", "trend")]["note"]
@@ -129,8 +132,8 @@ def test_report_flags_each_check(tmp_path):
 def test_a_failed_month_is_listed_and_the_rest_are_judged(tmp_path):
     tmp = str(tmp_path)
     save(tmp, 1, "get_ad_performance", ad_call("2025-08-01", "2026-10-31"), envelope())
-    save(tmp, 2, "get_media_mix_job", {"job_id": "a"}, job("2026-10"))
-    save(tmp, 3, "get_media_mix_job", {"job_id": "b"}, job("2026-09", status="failed"))
+    save(tmp, 2, "get_media_mix_plan", {"plan_id": "a"}, plan("2026-10"))
+    save(tmp, 3, "get_media_mix_plan", {"plan_id": "b"}, plan("2026-09", status="failed"))
     out = run(tmp, "build_report.py", "--months", "2026-09,2026-10", "--out", os.path.join(tmp, "r.html"))
     assert out["facts"]["months"] == ["2026-10"]
     assert out["facts"]["failed"] == [{"target_month": "2026-09", "error": "학습 데이터 부족"}]
@@ -144,7 +147,7 @@ def test_a_medium_with_no_outcome_two_months_before_is_unknown_not_a_crash(tmp_p
         if row["media"] == "검색" and row["month"] == "2026-07":
             row["매출"] = 0
     save(tmp, 1, "get_ad_performance", ad_call("2025-09-01", "2026-10-31"), env)
-    save(tmp, 2, "get_media_mix_job", {"job_id": "a"}, job("2026-10"))
+    save(tmp, 2, "get_media_mix_plan", {"plan_id": "a"}, plan("2026-10"))
     out = run(tmp, "build_report.py", "--months", "2026-10", "--out", os.path.join(tmp, "r.html"))
     assert ("검색", "trend") not in {(f["media"], f["check"]) for f in out["facts"]["flagged"]}
     assert out["facts"]["counts"]["trend"] == 1   # 쿠팡만 남는다
@@ -160,13 +163,21 @@ def test_a_saved_error_for_another_range_does_not_block_a_new_call(tmp_path):
     assert run(tmp, "build_report.py", "--months", "2026-10")["errors"][0]["response"].startswith("Error: upstream timeout")
 
 
-def test_a_job_lookup_error_is_reported_instead_of_missing(tmp_path):
+def test_a_plan_lookup_error_is_reported_instead_of_missing(tmp_path):
     tmp = str(tmp_path)
     save(tmp, 1, "get_ad_performance", ad_call("2025-09-01", "2026-10-31"), envelope())
-    save(tmp, 2, "get_media_mix_job", {"job_id": "a"}, "Error: media-mix is not enabled for this brand")
+    save(tmp, 2, "get_media_mix_plan", {"plan_id": "a"}, "Error: media-mix is not enabled for this brand")
     out = run(tmp, "build_report.py", "--months", "2026-10")
-    assert out["missing_jobs"] == ["2026-10"]
-    assert out["errors"] == [{"call": "get_media_mix_job", "response": "Error: media-mix is not enabled for this brand"}]
+    assert out["missing_plans"] == ["2026-10"]
+    assert out["errors"] == [{"call": "get_media_mix_plan", "response": "Error: media-mix is not enabled for this brand"}]
+
+
+def test_a_plan_without_backtest_is_not_used(tmp_path):
+    # backtest 없이 시작한 계획(오늘 기준 예산안)은 같은 달 · 지표여도 점검 결과로 쓰지 않는다
+    tmp = str(tmp_path)
+    save(tmp, 1, "get_ad_performance", ad_call("2025-09-01", "2026-10-31"), envelope())
+    save(tmp, 2, "get_media_mix_plan", {"plan_id": "a"}, plan("2026-10", backtest=False))
+    assert run(tmp, "build_report.py", "--months", "2026-10")["missing_plans"] == ["2026-10"]
 
 
 def test_a_change_that_rounds_to_zero_has_no_minus_sign():

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""백테스트 결과 → 판정 · HTML 보고서. 저장된 월 · 매체별 광고 성과 응답과 get_media_mix_job 응답을 읽는다.
+"""백테스트 결과 → 판정 · HTML 보고서. 저장된 월 · 매체별 광고 성과 응답과 get_media_mix_plan 응답을 읽는다.
 
 사용법:
   python3 assets/build_report.py --brand <브랜드> --cost <비용 지표> --outcome <성과 지표> --months 2026-03,2026-05 [--out <경로.html>]
 
 출력(JSON 한 줄):
 - 광고 성과 응답이 모자라면 {"missing": [...]}, 오류면 {"errors": [...]}
-- 끝난 backtest 결과가 없는 달이 있으면 {"missing_jobs": [달]}(결과 조회가 오류로 끝난 응답이 있으면 "errors"도)
+- 끝난 backtest 결과가 없는 달이 있으면 {"missing_plans": [달]}(결과 조회가 오류로 끝난 응답이 있으면 "errors"도)
 - 아니면 {"out": HTML 경로(모두 실패면 null), "facts": {months, counts, flagged, failed}}
 """
 import argparse
@@ -47,13 +47,13 @@ def main(argv=None):
     except ValueError as exc:
         print(exc, file=sys.stderr)
         return 2
-    found, errors = bt.jobs(recs, a.cost, a.outcome)
+    found, errors = bt.plans(recs, a.cost, a.outcome)
     missing = [m for m in months if m not in found]
     if missing:
-        bt.sr.emit({"missing_jobs": missing, **({"errors": errors} if errors else {})})
+        bt.sr.emit({"missing_plans": missing, **({"errors": errors} if errors else {})})
         return 0
-    done = [bt.judge_month(m, found[m], data) for m in months if found[m].get("status") == "succeeded"]
-    failed = [(m, found[m].get("error")) for m in months if found[m].get("status") != "succeeded"]
+    done = [bt.judge_month(m, found[m], data) for m in months if bt.status(found[m]) == "succeeded"]
+    failed = [(m, bt.plan_error(found[m])) for m in months if bt.status(found[m]) != "succeeded"]
     if not done:
         bt.sr.emit({"out": None, "facts": bt.facts([], bt.count([]), failed)})
         return 0
