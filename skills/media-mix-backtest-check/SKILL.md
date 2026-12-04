@@ -78,7 +78,7 @@ metadata:
    - `request` 의 대상 달 · 두 지표가 같고, `target_budget` 이 3번 표의 총예산과 같고, `backtest` 가 true 이고, `excluded_media` 가 비었다
    - `fill_remainder` 가 true 다(목록에 이 값이 없으면 재사용하지 않는다)
    - `latest_revision.status` 가 `succeeded` · `pending` · `running` 이거나, `latest_revision.number` 가 1 이상이다(앞 판 결과가 남아 있다).
-     `number` 0 이 `pending` · `running` 이면 아직 계산 중이니 6번에서 기다린다
+     `number` 가 0 이고 `pending` · `running` 이면 아직 계산 중이니 6번에서 기다린다
 5. **계산을 시작한다.** 나머지 대상 달마다 `start_media_mix_plan(brand_name, target_month, cost_metric, outcome_metric, target_budget=budget, backtest=true)` 를
    한 메시지에서 함께 부른다(`excluded_media` 는 넘기지 않는다). 「사용자에게 말할 때」대로 시작을 알린다. 오류가 오면 이렇게 한다.
    - 도구가 `backtest` 인자를 모른다고 거절하면 실패 1.
@@ -95,7 +95,7 @@ metadata:
    ```
    python3 assets/build_report.py --brand '<브랜드>' --cost '<비용 지표>' --outcome '<성과 지표>' --months '<3번에서 확인한 달 가운데 5 · 6번에서 빼지 않은 달>' [--skipped '<달>=<사유>']...
    ```
-   남은 달이 없으면 `--months ""` 로 부른다(보고서 없이 `out` null 이 나온다).
+   남은 달이 없으면 `--months ''` 로 부른다(보고서 없이 `out` null 이 나온다).
    - `missing_plans` 가 나오면 그 달들의 `get_media_mix_plan` 을 한 번 더 부르고 다시 실행한다. 그래도 나오면, `errors` 가운데 그 달의 `plan_id` 오류가 있으면
      결과 조회가 오류로 끝난 것이다 — 그 메시지로 「실패하면」의 맞는 안내를 하고 멈춘다. 없으면(다른 계획의 오류뿐이면) 실패 7.
    - `missing` 이 나오면 2번의 `get_ad_performance` 를 그 인자로 부르고 다시 실행한다. `errors` 가 나오면 그 메시지로 「실패하면」의 맞는 안내를 한다.

@@ -155,10 +155,7 @@ def plans(recs, cost_metric, outcome_metric, budgets):
         except ValueError:
             plan = None
         if not isinstance(plan, dict):
-            err = {"call": "get_media_mix_plan", "plan_id": pid, "response": str(text).strip().split("\n", 1)[0][:300]}
-            errors.setdefault(pid, [])
-            if err not in errors[pid]:
-                errors[pid].append(err)
+            errors[pid] = {"call": "get_media_mix_plan", "plan_id": pid, "response": str(text).strip().split("\n", 1)[0][:300]}
             continue
         errors.pop(pid, None)   # 같은 계획을 다시 불러 받았으면 앞의 일시 오류는 지난 일이다
         req = plan.get("request")
@@ -175,10 +172,7 @@ def plans(recs, cost_metric, outcome_metric, budgets):
         r = (state, req.get("target_budget") == budgets[month])
         if state and r >= rank.get(month, (0, False)):
             out[month], rank[month] = plan, r
-    flat = []
-    for errs in errors.values():
-        flat += [e for e in errs if e not in flat]
-    return out, flat
+    return out, list(errors.values())
 
 
 def _revision(plan):

@@ -269,6 +269,18 @@ def test_a_lookup_error_that_was_retried_is_not_reported(tmp_path):
     assert out == {"missing_plans": ["2026-09"]}
 
 
+def test_only_errors_of_plans_never_fetched_again_remain(tmp_path):
+    # 계획 a 는 오류 뒤 다시 불러 결과를 받았고, 계획 b 는 오류만 남았다 — b 의 오류만 plan_id 와 함께 낸다
+    tmp = str(tmp_path)
+    save(tmp, 1, "get_ad_performance", ad_call("2025-08-01", "2026-10-31"), envelope())
+    save(tmp, 2, "get_media_mix_plan", {"plan_id": "a"}, "Error: upstream timeout")
+    save(tmp, 3, "get_media_mix_plan", {"plan_id": "b"}, "Error: plan not found")
+    save(tmp, 4, "get_media_mix_plan", {"plan_id": "a"}, plan("2026-10"))
+    out = run(tmp, "build_report.py", "--months", "2026-09,2026-10")
+    assert out == {"missing_plans": ["2026-09"],
+                   "errors": [{"call": "get_media_mix_plan", "plan_id": "b", "response": "Error: plan not found"}]}
+
+
 def test_a_change_that_rounds_to_zero_has_no_minus_sign():
     sys.path.insert(0, ASSETS)
     import backtest
