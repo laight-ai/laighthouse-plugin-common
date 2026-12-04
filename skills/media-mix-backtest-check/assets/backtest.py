@@ -468,7 +468,8 @@ def _peak(curve):
     cost, mean = curve.get("cost"), curve.get("mean")
     if not isinstance(cost, list) or not isinstance(mean, list) or not cost or len(cost) != len(mean):
         return None
-    return cost[max(range(len(mean)), key=lambda i: mean[i] if mean[i] is not None else float("-inf"))]
+    valid = [i for i in range(len(mean)) if isinstance(mean[i], (int, float))]
+    return cost[max(valid, key=lambda i: mean[i])] if valid else None
 
 
 def tally(months):
@@ -480,7 +481,7 @@ def tally(months):
             "unexplained": len(unexplained), "top2_unexplained": [(m, i) for m, i in unexplained if i["top2"]]}
 
 
-# ── 서식(판정 이유 문장 · 보고서가 함께 쓴다) ───────────────────────────
+# ── 서식 ────────────────────────────────────────────────────────────────
 def fmt_won(v):
     return "₩" + f"{won(v):,}"
 

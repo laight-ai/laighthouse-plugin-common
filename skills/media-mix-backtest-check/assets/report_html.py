@@ -1,4 +1,4 @@
-"""백테스트 판정 결과(backtest.judge_month) → HTML 보고서. build_report.py가 쓴다."""
+"""백테스트 판정 결과(backtest.judge_month) → HTML 보고서."""
 import html
 
 from backtest import CRIT, MIN_HISTORY, fmt_eff, fmt_pct, fmt_pp, fmt_share, fmt_won, label, ratio_text, tally, won

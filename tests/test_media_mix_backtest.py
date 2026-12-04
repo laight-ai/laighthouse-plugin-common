@@ -448,7 +448,22 @@ def test_tool_errors_that_were_not_saved_can_be_skipped(tmp_path):
     save(tmp, 2, "get_media_mix_plan", {"plan_id": "a"}, plan("2026-10"))
     out = run(tmp, "build_report.py", "--months", "2026-10", "--no-promotions", "--no-curves", "--out", os.path.join(tmp, "r.html"))
     assert out["facts"]["months"] == ["2026-10"]
-    assert "프로모션: 일정을 확인하지 못했습니다." in open(out["out"], encoding="utf-8").read()
+    page = open(out["out"], encoding="utf-8").read()
+    assert "프로모션: 일정을 확인하지 못했습니다." in page and "효율 곡선을 받지 못해 포화를 확인하지 못함" in page
+
+
+def test_skipping_curves_keeps_the_ones_that_were_saved(tmp_path):
+    # 2026-09 곡선만 오류로 끝나 --no-curves 를 붙였다 — 받은 2026-10 곡선은 그대로 쓴다
+    tmp = str(tmp_path)
+    save(tmp, 1, "get_ad_performance", ad_call("2025-08-01", "2026-10-31"), envelope())
+    save(tmp, 2, "get_media_mix_plan", {"plan_id": "a"}, plan("2026-10"))
+    save(tmp, 3, "get_media_mix_plan", {"plan_id": "b"}, plan("2026-09"))
+    extras(tmp, 4, "p-2026-10")
+    out = run(tmp, "build_report.py", "--months", "2026-09,2026-10", "--no-curves", "--out", os.path.join(tmp, "r.html"))
+    reasons = {(r["target_month"], r["media"]): " ".join(r["reasons"]) for r in out["facts"]["risks"]}
+    # 검색은 두 달 모두 줄인 위험이다. 받은 곡선({})에는 매체가 없고, 받지 못한 달은 받지 못했다고 적는다
+    assert "효율 곡선이 없어 포화를 확인하지 못함" in reasons[("2026-10", "검색")]
+    assert "효율 곡선을 받지 못해 포화를 확인하지 못함" in reasons[("2026-09", "검색")]
 
 
 def test_fixed_media_and_promotion_without_a_type():
