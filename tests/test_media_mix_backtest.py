@@ -137,6 +137,22 @@ def test_report_asks_for_promotions_and_curves_then_writes_the_page(tmp_path):
     assert "<h1>점검브랜드 예산안 백테스트 타당성 점검(2026년 10월)</h1>" in page
     assert "읽기 전에" not in page and "점검한 달" not in page
     assert "<th class='num'>M-1 실집행</th><th class='num'>예산안 제안</th><th class='num'>증감률</th>" in page
+    assert page.index("판정 기준(업무 지침)") < page.index("2026년 10월 예산안") and "<h3>기준 2 — 과거 변동폭</h3>" in page
+    assert "class='analysis'" not in page   # --analysis 없이는 분석 글이 없다
+    # facts.media: 분석 글에 쓸 매체별 요약(판정 줄 3개, 정액제 없음)
+    assert len(out["facts"]["media"]) == 3 and all({"c1", "c2", "c3", "share", "relative"} <= set(x) for x in out["facts"]["media"])
+
+    # 분석 글: 그 달 표 위에, 글자는 이스케이프하고 '- ' 줄은 목록으로
+    note = os.path.join(tmp, "analysis.json")
+    with open(note, "w", encoding="utf-8") as f:
+        json.dump({"2026-10": "검색을 <b>크게</b> 줄였습니다.\n\n- 쿠팡은 늘었습니다\n- 메타는 그대로입니다"}, f, ensure_ascii=False)
+    page = open(run(tmp, "build_report.py", "--months", "2026-10", "--out", os.path.join(tmp, "r.html"), "--analysis", note)["out"],
+                encoding="utf-8").read()
+    assert "<p>검색을 &lt;b&gt;크게&lt;/b&gt; 줄였습니다.</p><ul><li>쿠팡은 늘었습니다</li><li>메타는 그대로입니다</li></ul>" in page
+    assert page.index("class='analysis'") < page.index("<table>", page.index("2026년 10월 예산안"))
+    with open(note, "w", encoding="utf-8") as f:
+        json.dump({"2026-10": 3}, f)
+    assert "모양이어야 한다" in run(tmp, "build_report.py", "--months", "2026-10", "--analysis", note, code=2)
 
 
 def guide_data(ly_a_outcome=100e6):
@@ -184,6 +200,9 @@ def test_report_puts_fixed_media_last_and_marks_changes_with_arrows():
     # A: 50M → 40M(−20.0%), 총예산 100M 그대로라 상대 −20.0%p. BRS: 5M → 7M(+40.0%)
     assert "<span class='down'>▼20.0%</span></td><td class='num'><span class='down'>▼20.0%p</span>" in page
     assert "<span class='up'>▲40.0%</span>" in page
+    # 비중 변화: A 50.0% → 40.0%(▼10.0%p), BRS 5.0% → 7.0%(▲2.0%p)
+    assert "50.0% → 40.0%<div><span class='down'>▼10.0%p</span></div>" in page and "<th class='num'>비중 변화</th>" in page
+    assert "5.0% → 7.0%<div><span class='up'>▲2.0%p</span></div>" in page
 
 
 def test_guideline_verdicts_and_reasons():

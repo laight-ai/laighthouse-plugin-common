@@ -538,8 +538,14 @@ def facts(months, failed):
              for m in months for i in m["media"] if i["fixed"]]
     month_flags = [{"target_month": m["target_month"], "realloc_risk": m["realloc"]["risk"], "season_caution": m["season"]["caution"]}
                    for m in months if m["realloc"]["risk"] or m["season"]["caution"]]
+    media = [{"target_month": m["target_month"], "media": i["media"], "fixed": i["fixed"], "top2": i["top2"],
+              "change": fmt_pct(i["change"]), "relative": fmt_pp(i["relative"]),
+              "share": f"{fmt_share(i['share_base'])} → {fmt_share(i['share_proposed'])}",
+              **({} if i["fixed"] else {k: i[k]["verdict"] for k in ("c1", "c2", "c3")}),
+              **({} if i["fixed"] or not i["c1"].get("trend") else {"trend": i["c1"]["trend"]})}
+             for m in months for i in m["media"]]
     return {"months": [m["target_month"] for m in months], "rows": t["rows"], "risk_rows": t["risk"],
             "risk_ratio": ratio_text(t["risk"], t["rows"]), "explained": t["explained"], "unexplained": t["unexplained"],
             "top2_unexplained": [f"{m['target_month']} {i['media']}" for m, i in t["top2_unexplained"]],
-            "risks": risks, "fixed": fixed, "month_flags": month_flags,
+            "risks": risks, "fixed": fixed, "month_flags": month_flags, "media": media,
             "failed": [{"target_month": m, "error": err} for m, err in failed]}

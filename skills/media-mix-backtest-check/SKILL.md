@@ -6,10 +6,10 @@ description: >
   매체별 배분을 업무 지침의 세 기준(효율 추세와 예산 방향 · 과거 변동폭 · 작년 같은 시기 흐름)으로 판정하고, 위험마다 포화 · 프로모션으로
   설명되는지 적은 HTML 보고서를 만든다. 대상 달의 실제 성과는 참고용 「예측 vs 실제」 표로만 보인다(uplift 검증이 아니다).
 metadata:
-  version: "6.0.1"
+  version: "6.1.0"
 ---
 
-> ⚡ thinking은 짧게. 지표 고르기 → `prepare.py` → 광고 성과 1회 → 대상 달 확인 → 예산안 계산(달마다) → `build_report.py`(프로모션 · 효율 곡선 1회씩) → 게시, 이 순서로만 진행한다.
+> ⚡ thinking은 짧게. 지표 고르기 → `prepare.py` → 광고 성과 1회 → 대상 달 확인 → 예산안 계산(달마다) → `build_report.py`(프로모션 · 효율 곡선 1회씩) → 분석 글을 붙여 다시 실행 → 게시, 이 순서로만 진행한다.
 
 ## 역할
 
@@ -111,8 +111,15 @@ metadata:
    - 종료 코드 2면 stderr 메시지를 쉬운 말로 전하고 멈춘다(저장된 응답이 2번과 달라진 경우다 — 2번부터 다시 하면 된다).
    - 출력 `out` 이 HTML 경로다(`~/Downloads/laighthouse-reports/{브랜드}_media-mix-backtest_{첫 달}_{마지막 달}.html`). 다른 위치를 말했으면 `--out <경로.html>`.
      `out` 이 null 이면 모든 달을 계산하지 못한 것이다 — `facts.failed` 의 사유를 전하고 멈춘다.
-8. 그 HTML 을 Artifact(또는 `mcp__visualize__show_widget`)로 게시한다. 둘 다 없으면 저장 경로만 안내한다.
-9. 아래 「완료 메시지 형식」대로 알린다.
+8. **분석 글을 싣는다.** `facts` 만 보고 대상 달마다 분석 글을 써서 JSON 파일(`{"YYYY-MM": "글"}`)로 저장하고,
+   7번 명령에 `--analysis '<그 파일 경로>'` 를 붙여 다시 실행한다. 보고서가 그 달 표 위에 싣는다. 파일은 시스템 임시 폴더에 둔다.
+   - 달마다 3~5문장. 그 달의 위험 매체와 이유, 큰 배분 이동(`media` 의 `share` · `relative`), 정액제 매체 변화, `month_flags` 를 이어서 읽히게 쓴다.
+     빈 줄로 문단을 나누고, `- ` 로 시작하는 줄만 모으면 목록이 된다.
+   - 숫자는 `facts` 에 있는 값만 그대로 쓴다. 새로 계산하거나 반올림을 바꾸지 않는다.
+   - 통과 · 미통과 같은 종합 판정, "제안대로 했으면 성과가 좋았다/나빴다", "모델이 틀렸다"는 쓰지 않는다. 위험은 "근거를 확인할 만한 제안"으로 쓴다.
+   - 다시 실행한 출력의 `out` 을 9번에서 게시한다.
+9. 그 HTML 을 Artifact(또는 `mcp__visualize__show_widget`)로 게시한다. 둘 다 없으면 저장 경로만 안내한다.
+10. 아래 「완료 메시지 형식」대로 알린다.
 
 ## `facts` 읽는 법
 
@@ -122,6 +129,7 @@ metadata:
 - `risks`: 위험 줄마다 `{target_month, media, top2, explained, reasons}` — `reasons` 는 "기준 n: 무엇이 걸렸나 — 참작: 이유" 또는 "— 설명 불가: 확인한 것"
 - `fixed`: 정액제 매체마다 `{target_month, media, change, share, source}` — `source` 는 늘어난 비중을 가장 많이 내준 매체(없으면 null)
 - `month_flags`: 재배분 비율이 과거 최댓값을 넘은 달(`realloc_risk`), 모델 기대 효율이 작년 시즌 하락과 어긋난 달(`season_caution`)
+- `media`: 매체 × 달마다 `{target_month, media, fixed, top2, change, relative, share, c1, c2, c3, trend}` — `c1` ~ `c3` 은 판정 단어, `trend` 는 기준 1 추세(정액제는 판정 · 추세 없음)
 - `failed`: 계산하지 못한 달과 사유
 
 판정 기준은 보고서 끝 「판정 기준(업무 지침)」에 적힌다. 스크립트가 지침의 임계값을 그대로 쓰므로 바꾸거나 덧붙이지 않는다.
