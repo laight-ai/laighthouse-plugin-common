@@ -39,7 +39,12 @@ def envelope():
             "time_grain": "month", "dimensions": ["media"], "metrics": ["광고비", "매출"], "rows": ad_rows()}
 
 
-def plan(target, status="succeeded", backtest=True):
+# 대상 달의 총예산(Net, 원) — prepare.py가 내는 값. 2026-10(i=13): 검색 4,500,000 ÷ 1.1 + 쿠팡 12,600,000 + 메타 21,000,000.
+# 2026-09(i=12): 검색 5,000,000 ÷ 1.1 = 4,545,454.55 + 쿠팡 12,400,000 + 메타 19,000,000
+BUDGET = {"2026-10": 37_690_909, "2026-09": 35_945_455}
+
+
+def plan(target, status="succeeded", backtest=True, number=0):
     """get_media_mix_plan 응답. summary 행마다 current(기준 달 실적) · baseline(예산안 제안)이 {cost, outcome}으로 온다."""
     def row(media, cur, base):
         return {"media": media, "current": {"cost": cur[0], "outcome": cur[1]},
@@ -49,11 +54,11 @@ def plan(target, status="succeeded", backtest=True):
                row("메타", (21_000_000, 60_000_000), (21_500_000, 61_000_000)),
                row("*", (37_000_000, 110_000_000), (41_500_000, 113_000_000))]
     ok = status == "succeeded"
-    return {"plan_id": "p-" + target, "latest_revision": {"number": 0, "status": status,
+    return {"plan_id": "p-" + target, "latest_revision": {"number": number, "status": status,
                                                          "error": None if ok else "학습 데이터 부족"},
             "request": {"target_month": target, "cost_metric": "광고비", "outcome_metric": "매출",
-                        "target_budget": 41_500_000, "backtest": backtest},
-            "summary": summary if ok else None}
+                        "target_budget": BUDGET[target], "excluded_media": [], "backtest": backtest},
+            "fill_remainder": True, "summary": summary if ok or number else None}
 
 
 def save(tmp, n, tool, tool_input, response):
@@ -188,6 +193,47 @@ def test_a_plan_without_remainder_fill_is_not_used(tmp_path):
     assert run(tmp, "build_report.py", "--months", "2026-10")["missing_plans"] == ["2026-10"]
     save(tmp, 3, "get_media_mix_plan", {"plan_id": "b"}, {**plan("2026-10"), "fill_remainder": True})
     assert run(tmp, "build_report.py", "--months", "2026-10", "--out", os.path.join(tmp, "r.html"))["out"]
+
+
+def test_only_a_plan_with_the_same_budget_and_no_excluded_media_is_used(tmp_path):
+    # 총예산이 다르거나 매체를 빼고 만든 계획은 같은 달 · 지표여도 쓰지 않는다(뺀 매체가 −100%로 판정된다)
+    tmp = str(tmp_path)
+    save(tmp, 1, "get_ad_performance", ad_call("2025-09-01", "2026-10-31"), envelope())
+    p = plan("2026-10")
+    save(tmp, 2, "get_media_mix_plan", {"plan_id": "a"}, {**p, "request": {**p["request"], "target_budget": 50_000_000}})
+    save(tmp, 3, "get_media_mix_plan", {"plan_id": "b"}, {**p, "request": {**p["request"], "excluded_media": ["메타"]}})
+    assert run(tmp, "build_report.py", "--months", "2026-10")["missing_plans"] == ["2026-10"]
+
+
+def test_a_result_beats_a_later_failure_of_the_same_month(tmp_path):
+    tmp = str(tmp_path)
+    save(tmp, 1, "get_ad_performance", ad_call("2025-09-01", "2026-10-31"), envelope())
+    save(tmp, 2, "get_media_mix_plan", {"plan_id": "a"}, plan("2026-10"))
+    save(tmp, 3, "get_media_mix_plan", {"plan_id": "b"}, plan("2026-10", status="failed"))
+    out = run(tmp, "build_report.py", "--months", "2026-10", "--out", os.path.join(tmp, "r.html"))
+    assert out["facts"]["months"] == ["2026-10"] and out["facts"]["failed"] == []
+
+
+def test_a_failed_later_change_keeps_the_earlier_result(tmp_path):
+    # 판 1(피드백 반영)만 실패하면 판 0 결과가 summary에 남아 있다 — 계산하지 못한 달이 아니다
+    tmp = str(tmp_path)
+    save(tmp, 1, "get_ad_performance", ad_call("2025-09-01", "2026-10-31"), envelope())
+    save(tmp, 2, "get_media_mix_plan", {"plan_id": "a"}, plan("2026-10", status="failed", number=1))
+    out = run(tmp, "build_report.py", "--months", "2026-10", "--out", os.path.join(tmp, "r.html"))
+    assert out["facts"]["months"] == ["2026-10"] and out["facts"]["failed"] == []
+
+
+def test_skipped_months_are_listed_in_the_report(tmp_path):
+    tmp = str(tmp_path)
+    save(tmp, 1, "get_ad_performance", ad_call("2025-09-01", "2026-10-31"), envelope())
+    save(tmp, 2, "get_media_mix_plan", {"plan_id": "a"}, plan("2026-10"))
+    out = run(tmp, "build_report.py", "--months", "2026-10", "--skipped", "2026-08=계산이 30분 안에 끝나지 않음",
+              "--out", os.path.join(tmp, "r.html"))
+    assert out["facts"]["failed"] == [{"target_month": "2026-08", "error": "계산이 30분 안에 끝나지 않음"}]
+    assert "계산이 30분 안에 끝나지 않음" in open(out["out"], encoding="utf-8").read()
+    # 모든 달을 뺐으면 보고서 없이 사유만 낸다(빈 --months 로 죽지 않는다)
+    out = run(tmp, "build_report.py", "--months", "", "--skipped", "2026-10=시작하지 못함")
+    assert out["out"] is None and out["facts"]["failed"] == [{"target_month": "2026-10", "error": "시작하지 못함"}]
 
 
 def test_a_change_that_rounds_to_zero_has_no_minus_sign():

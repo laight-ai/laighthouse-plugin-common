@@ -2,7 +2,11 @@
 """백테스트 결과 → 판정 · HTML 보고서. 저장된 월 · 매체별 광고 성과 응답과 get_media_mix_plan 응답을 읽는다.
 
 사용법:
-  python3 assets/build_report.py --brand <브랜드> --cost <비용 지표> --outcome <성과 지표> --months 2026-03,2026-05 [--out <경로.html>]
+  python3 assets/build_report.py --brand <브랜드> --cost <비용 지표> --outcome <성과 지표> --months 2026-03,2026-05 \
+      [--skipped "2026-07=사유"]... [--out <경로.html>]
+
+--skipped: 계산을 시작하지 못했거나 기다리다 뺀 달과 그 사유. 보고서의 「계산하지 못한 달」에 함께 싣는다.
+--months 가 비고 --skipped 만 있으면 보고서 없이 {"out": null, "facts": …}만 낸다.
 
 출력(JSON 한 줄):
 - 광고 성과 응답이 모자라면 {"missing": [...]}, 오류면 {"errors": [...]}
@@ -24,12 +28,19 @@ def main(argv=None):
     ap.add_argument("--cost", required=True)
     ap.add_argument("--outcome", required=True)
     ap.add_argument("--months", required=True)
+    ap.add_argument("--skipped", action="append", default=[])
     ap.add_argument("--out")
     ap.add_argument("--today", help="시험용(YYYY-MM-DD). 기본 오늘(KST)")
     a = ap.parse_args(argv)
     today = bt.date.fromisoformat(a.today) if a.today else bt.kst_today()
     try:
         months = sorted({bt.parse_month(m.strip()) for m in a.months.split(",") if m.strip()})
+        skipped = sorted((bt.parse_month(k.strip()), v.strip()) for k, _, v in (x.partition("=") for x in a.skipped))
+        if not months:
+            if not skipped:
+                raise ValueError("--months 가 비었다")
+            bt.sr.emit({"out": None, "facts": bt.facts([], bt.count([]), skipped)})
+            return 0
         start, end = bt.window(months, today)
     except ValueError as exc:
         print(exc, file=sys.stderr)
@@ -47,13 +58,13 @@ def main(argv=None):
     except ValueError as exc:
         print(exc, file=sys.stderr)
         return 2
-    found, errors = bt.plans(recs, a.cost, a.outcome)
+    found, errors = bt.plans(recs, a.cost, a.outcome, {m: bt.won(bt.month_total(data, m)) for m in months})
     missing = [m for m in months if m not in found]
     if missing:
         bt.sr.emit({"missing_plans": missing, **({"errors": errors} if errors else {})})
         return 0
-    done = [bt.judge_month(m, found[m], data) for m in months if bt.status(found[m]) == "succeeded"]
-    failed = [(m, bt.plan_error(found[m])) for m in months if bt.status(found[m]) != "succeeded"]
+    done = [bt.judge_month(m, found[m], data) for m in months if bt.has_result(found[m])]
+    failed = sorted([(m, bt.plan_error(found[m])) for m in months if not bt.has_result(found[m])] + skipped)
     if not done:
         bt.sr.emit({"out": None, "facts": bt.facts([], bt.count([]), failed)})
         return 0
