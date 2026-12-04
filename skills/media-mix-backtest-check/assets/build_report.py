@@ -65,8 +65,7 @@ def main(argv=None):
         bt.sr.emit({"missing_plans": missing, **({"errors": errors} if errors else {})})
         return 0
     done = [bt.judge_month(m, found[m], data) for m in months if bt.has_result(found[m])]
-    failed = sorted([(m, bt.plan_error(found[m])) for m in months if not bt.has_result(found[m])] + skipped,
-                    key=lambda x: x[0])
+    failed = sorted([(m, bt.plan_error(found[m])) for m in months if not bt.has_result(found[m])] + skipped)
     if not done:
         bt.sr.emit({"out": None, "facts": bt.facts([], bt.count([]), failed)})
         return 0

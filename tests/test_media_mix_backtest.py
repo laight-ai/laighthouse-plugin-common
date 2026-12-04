@@ -246,12 +246,13 @@ def test_skipped_months_are_listed_in_the_report(tmp_path):
               "--out", os.path.join(tmp, "r.html"))
     assert out["facts"]["failed"] == [{"target_month": "2026-08", "error": "계산이 30분 안에 끝나지 않음"}]
     assert "계산이 30분 안에 끝나지 않음" in open(out["out"], encoding="utf-8").read()
-    # --months 에도 있는 달은 그쪽 결과를 쓰고 --skipped 는 무시한다(사유가 없는 실패와 섞여도 죽지 않는다)
+    # --months 에도 있는 달은 그쪽 결과를 쓰고 --skipped 는 무시한다(사유 없는 실패와 비교하다 죽지 않는다).
+    # 계산이 실패한 달과 다른 --skipped 달은 달 순서로 함께 싣는다
     save(tmp, 3, "get_media_mix_plan", {"plan_id": "c"}, {**plan("2026-09", status="canceled"),
                                                        "latest_revision": {"number": 0, "status": "canceled", "error": None}})
-    out = run(tmp, "build_report.py", "--months", "2026-09,2026-10", "--skipped", "2026-09=x",
+    out = run(tmp, "build_report.py", "--months", "2026-09,2026-10", "--skipped", "2026-09=x", "--skipped", "2026-08=y",
               "--out", os.path.join(tmp, "r2.html"))
-    assert out["facts"]["failed"] == [{"target_month": "2026-09", "error": None}]
+    assert out["facts"]["failed"] == [{"target_month": "2026-08", "error": "y"}, {"target_month": "2026-09", "error": None}]
     # 모든 달을 뺐으면 보고서 없이 사유만 낸다(빈 --months 로 죽지 않는다)
     out = run(tmp, "build_report.py", "--months", "", "--skipped", "2026-10=시작하지 못함")
     assert out["out"] is None and out["facts"]["failed"] == [{"target_month": "2026-10", "error": "시작하지 못함"}]
