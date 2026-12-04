@@ -259,17 +259,7 @@ def test_skipped_months_are_listed_in_the_report(tmp_path):
     assert out["out"] is None and out["facts"]["failed"] == [{"target_month": "2026-10", "error": "시작하지 못함"}]
 
 
-def test_a_lookup_error_that_was_retried_is_not_reported(tmp_path):
-    # 같은 계획을 다시 불러 결과를 받았으면 앞서 저장된 일시 오류는 errors 에 남기지 않는다
-    tmp = str(tmp_path)
-    save(tmp, 1, "get_ad_performance", ad_call("2025-08-01", "2026-10-31"), envelope())
-    save(tmp, 2, "get_media_mix_plan", {"plan_id": "p-2026-10"}, "Error: upstream timeout")
-    save(tmp, 3, "get_media_mix_plan", {"plan_id": "p-2026-10"}, plan("2026-10"))
-    out = run(tmp, "build_report.py", "--months", "2026-09,2026-10")
-    assert out == {"missing_plans": ["2026-09"]}
-
-
-def test_only_errors_of_plans_never_fetched_again_remain(tmp_path):
+def test_only_errors_of_plans_not_fetched_successfully_again_remain(tmp_path):
     # 계획 a 는 오류 뒤 다시 불러 결과를 받았고, 계획 b 는 오류만 남았다 — b 의 오류만 plan_id 와 함께 낸다
     tmp = str(tmp_path)
     save(tmp, 1, "get_ad_performance", ad_call("2025-08-01", "2026-10-31"), envelope())
