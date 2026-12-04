@@ -138,9 +138,13 @@ def won(v):
     return int(Decimal(str(v)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
-def plans(recs, cost_metric, outcome_metric):
-    """({달: 가장 최근의 끝난 backtest 계획}, [조회 오류 응답]). 계산 중인 것은 뺀다."""
-    out, errors = {}, []
+def plans(recs, cost_metric, outcome_metric, budgets):
+    """({달: 쓸 backtest 계획}, [조회 오류 응답]). budgets는 {대상 달: 총예산(원)}이다.
+
+    고르는 순서: 결과가 있는 계획 > 끝내 실패한 계획, 그다음 총예산이 같은 계획, 그다음 나중에 저장된 것. 계산 중인 것은 뺀다.
+    총예산이 달라도 버리지는 않는다 — 예산을 확인한 뒤 광고 성과를 다시 받아 그 달 실적이 조금 바뀌어도 계획을 잃지 않게 한다.
+    """
+    out, rank, errors = {}, {}, []
     for rec in recs:
         if rec["_tool"] != "get_media_mix_plan":
             continue
@@ -157,17 +161,35 @@ def plans(recs, cost_metric, outcome_metric):
         req = plan.get("request")
         if not isinstance(req, dict) or not req.get("backtest"):
             continue
-        if req.get("cost_metric") != cost_metric or req.get("outcome_metric") != outcome_metric:
+        month = req.get("target_month")
+        if req.get("cost_metric") != cost_metric or req.get("outcome_metric") != outcome_metric or month not in budgets:
+            continue
+        if req.get("excluded_media"):
             continue
         if plan.get("fill_remainder") is False:   # 잔여 예산을 채우지 않은 배분은 점검 기준(채운 배분)과 다르다
             continue
-        if status(plan) in ("succeeded", "failed", "canceled"):
-            out[req.get("target_month")] = plan
+        state = 2 if has_result(plan) else 1 if gave_up(plan) else 0
+        r = (state, req.get("target_budget") == budgets[month])
+        if state and r >= rank.get(month, (0, False)):
+            out[month], rank[month] = plan, r
     return out, errors
 
 
-def status(plan):
-    return (plan.get("latest_revision") or {}).get("status")
+def _revision(plan):
+    rev = plan.get("latest_revision") or {}
+    return rev.get("status"), rev.get("number") or 0
+
+
+def has_result(plan):
+    """예산안이 있다. 판 0이 끝났거나, 그 뒤 변경(피드백 등)이 실패 · 진행 중이어도 앞 판 결과는 남아 있다."""
+    st, number = _revision(plan)
+    return bool(plan.get("summary")) and (st == "succeeded" or number >= 1)
+
+
+def gave_up(plan):
+    """판 0 계산이 끝내 실패했다."""
+    st, number = _revision(plan)
+    return number == 0 and st in ("failed", "canceled")
 
 
 def plan_error(plan):
