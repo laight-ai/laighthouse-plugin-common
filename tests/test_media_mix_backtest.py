@@ -1,4 +1,4 @@
-"""media-mix-backtest-check 스킬: 저장된 응답으로 대상 달 · 총예산을 고르고, backtest 계획 결과를 세 기준으로 판정하는지 검사한다.
+"""media-mix-backtest-check 스킬: 저장된 응답으로 대상 달 · 총예산을 고르고, backtest 계획 결과를 업무 지침 기준 1 · 2 · 3으로 판정하는지 검사한다.
 
 기대값은 아래 픽스처에서 손으로 계산한 값이다(주석에 계산을 적었다).
 """
@@ -84,6 +84,13 @@ def ad_call(start, end):
     return {"start_date": start, "end_date": end, "time_grain": "month", "group_by": ["media"]}
 
 
+def extras(tmp, n, *plan_ids):
+    """보고서에 필요한 나머지 응답: 프로모션(없음)과 계획마다 효율 곡선(없음)."""
+    save(tmp, n, "list_promotions", {"start_date": "2024-01-01", "end_date": "2026-12-31"}, [])
+    for k, pid in enumerate(plan_ids, 1):
+        save(tmp, n + k, "get_media_mix_reward_curves", {"plan_id": pid}, {})
+
+
 def test_prepare_asks_for_the_window_then_gives_the_budget_in_net(tmp_path):
     tmp = str(tmp_path)
     (call,) = run(tmp, "prepare.py", "--months", "2026-10")["missing"]
@@ -107,31 +114,163 @@ def test_a_month_that_has_not_ended_is_refused(tmp_path):
     assert "끝나지 않은 달" in run(str(tmp_path), "prepare.py", "--months", "2026-11", code=2)
 
 
-def test_report_flags_each_check(tmp_path):
+def test_report_asks_for_promotions_and_curves_then_writes_the_page(tmp_path):
     tmp = str(tmp_path)
     save(tmp, 1, "get_ad_performance", ad_call("2025-09-01", "2026-10-31"), envelope())
     assert run(tmp, "build_report.py", "--months", "2026-10")["missing_plans"] == ["2026-10"]
     save(tmp, 2, "get_media_mix_plan", {"plan_id": "p-2026-10"}, plan("2026-10", status="running"))
     assert run(tmp, "build_report.py", "--months", "2026-10")["missing_plans"] == ["2026-10"]   # 계산 중은 결과로 치지 않는다
     save(tmp, 3, "get_media_mix_plan", {"plan_id": "p-2026-10"}, plan("2026-10"))
+    # 프로모션은 광고 성과와 같은 범위로, 효율 곡선은 결과가 나온 계획마다 한 번 부르게 한다
+    assert run(tmp, "build_report.py", "--months", "2026-10")["missing"] == [
+        {"tool": "list_promotions", "brand_name": BRAND, "start_date": "2025-09-01", "end_date": "2026-10-31"},
+        {"tool": "get_media_mix_reward_curves", "brand_name": BRAND, "plan_id": "p-2026-10"}]
+    # 오류 응답(캘린더 꺼짐)도 받은 것으로 치고, 확인하지 못했다고 적는다
+    save(tmp, 4, "list_promotions", {"start_date": "2025-09-01", "end_date": "2026-10-31"},
+         "Error: Promotion calendar is not enabled for brand")
+    save(tmp, 5, "get_media_mix_reward_curves", {"plan_id": "p-2026-10"}, {})
     out = run(tmp, "build_report.py", "--months", "2026-10", "--out", os.path.join(tmp, "r.html"))
-    flags = {(f["media"], f["check"]): f for f in out["facts"]["flagged"]}
-
-    # ① 검색: 효율(Net) 2026-07 16.5M ÷ 5.45M = 3.03 → 2026-09 15.64M ÷ 4.55M = 3.44(+13.7%, 개선)인데 −50% —
-    #    계획의 평균 효율이 20/4 = 5.00 → 12/2 = 6.00으로 오른다
-    assert flags[("검색", "trend")]["verdict"] == "설명 필요" and "5.00에서 6.00까지" in flags[("검색", "trend")]["note"]
-    # ① 쿠팡: 효율 35M ÷ 12M = 2.92 → 32M ÷ 12.4M = 2.58(−11.5%, 악화)인데 +50% — 평균 효율 2.50 → 2.22
-    assert flags[("쿠팡", "trend")]["verdict"] == "설명 필요" and "2.50에서 2.22까지" in flags[("쿠팡", "trend")]["note"]
-    # ② 검색 −50%는 최근 12개월 월간 증감(−9.1% ~ −4.5%) 밖, 쿠팡 +50%는 (−21.5% ~ +2.0%) 밖이고 둘 다 ±30%를 넘는다
-    assert flags[("검색", "swing")]["note"] == "최근 12개월 -9.1% ~ -4.5% · ±30% 참고선 넘음"
-    assert flags[("쿠팡", "swing")]["verdict"] == "범위 밖"
-    # ③ 쿠팡: 작년 9월 → 10월 −21.5%인데 제안은 +50% — 방향이 반대
-    assert flags[("쿠팡", "season")]["note"] == "작년 9월 → 10월 -21.5%"
-    # 메타: 효율 19M · 19M로 보합, 제안 +2.4%는 방향이 없고 월간 범위(−9.5% ~ +10.5%) 안
-    assert not [k for k in flags if k[0] == "메타"]
-    assert out["facts"]["counts"] == {"trend": 2, "swing": 2, "season": 1}
+    assert out["facts"]["months"] == ["2026-10"] and out["facts"]["rows"] == 3   # 검색 · 쿠팡 · 메타
     page = open(out["out"], encoding="utf-8").read()
-    assert "성과 검증이 아닙니다" in page and "당시 실제로 받은 제안과 다를 수 있습니다" in page
+    assert "프로모션: 일정을 확인하지 못했습니다." in page
+    assert "예측 vs 실제" in page and "uplift" in page and "모델이 틀렸다는 뜻이 아니라" in page
+    assert "성과 검증이 아닙니다" not in page
+
+
+def guide_data(ly_a_outcome=100e6):
+    """2025-09 ~ 2026-10 월 실적(Net). 기준월 2026-09, 대상 달 2026-10. 매달 비용 합계는 100M.
+    A: 50M, 효율 2.0 · 2.0 · 2.6(2026-07~09)으로 개선. B: 30M, 효율 3.0 · 2.5 · 2.0으로 악화.
+    C: 15M, 효율 2.0 보합 — 작년 9월 → 10월 효율 2.0 → 3.0(+50%). BRS: 5M(정액제)."""
+    data = {m: {} for m in ("A", "B", "C", "BRS")}
+    for mo in months("2025-09", 14):
+        data["A"][mo] = [50e6, 130e6 if mo == "2026-09" else ly_a_outcome if mo == "2025-10" else 100e6]
+        data["B"][mo] = [30e6, {"2026-08": 75e6, "2026-09": 60e6}.get(mo, 90e6)]
+        data["C"][mo] = [15e6, 45e6 if mo == "2025-10" else 30e6]
+        data["BRS"][mo] = [5e6, 50e6]
+    return data
+
+
+def guide_plan(proposal, budget=100e6, cur=None):
+    """get_media_mix_plan 응답. proposal: {매체: (제안 비용, 예측 성과)}."""
+    return {"plan_id": "g", "request": {"target_budget": budget}, "warnings": [], "fixed_media": [],
+            "summary": [{"media": m, "current": {"cost": (cur or {}).get(m, 0), "outcome": 0},
+                         "baseline": {"cost": c, "outcome": o}} for m, (c, o) in proposal.items()]}
+
+
+# 총예산 100M → 100M(증감 0)이라 상대 변화 = 매체 증감률. A −20%, B +20%, C −20%, BRS +40%, D 새로 켬
+PROPOSAL = {"A": (40e6, 80e6), "B": (36e6, 90e6), "C": (12e6, 24e6), "BRS": (7e6, 60e6), "D": (5e6, 10e6)}
+# A · B의 평균 효율은 처음부터 내려간다(포화). C는 일 1M에서 정점인데 제안 일평균은 12M ÷ 31 = 387,097(포화 아님)
+DOWN = {"cost": [0, 1e6, 2e6], "mean": [3, 2, 1]}
+CURVES = {"A": DOWN, "B": DOWN, "C": {"cost": [0, 1e6, 2e6], "mean": [1, 2, 1.5]}}
+# 작년 10월(LY_M)에만 자사 프로모션 — 올해 기준월 · 대상 달에는 없다. 타사 프로모션은 보지 않는다
+PROMOS = [{"title": "가을 세일", "start_date": "2025-10-05", "end_date": "2025-10-12", "promotion_type": "자사"},
+          {"title": "경쟁사 세일", "start_date": "2026-09-01", "end_date": "2026-09-30", "promotion_type": "타사"}]
+
+
+def bt():
+    sys.path.insert(0, ASSETS)
+    import backtest
+    return backtest
+
+
+def test_guideline_verdicts_and_reasons():
+    b = bt()
+    j = b.judge_month("2026-10", guide_plan(PROPOSAL), guide_data(), CURVES, b.own_promotions(json.dumps(PROMOS)))
+    rows = {i["media"]: i for i in j["media"]}
+    v = {m: tuple(rows[m][k]["verdict"] for k in ("c1", "c2", "c3")) for m in "ABCD"}
+    # A: 개선인데 −20%p → 기준 1 위험. 과거 12개월 상대 변화가 모두 0(최댓값 0)이라 0.2는 기준 2 위험. 작년 흐름은 같은 방향(0)
+    assert v["A"] == ("위험", "위험", "정상")
+    # B: 악화인데 +20%p → 위험 · 위험. 작년 상대 0 vs 올해 +20%p — 방향은 다르지만 차이가 20%p를 넘지 않는다
+    assert v["B"] == ("위험", "위험", "정상")
+    # C: 보합이라 기준 1은 보지 않는다. 작년 효율 +50%인데 −20%p(−10%p 초과)라 기준 3 위험
+    assert v["C"] == ("해당 없음", "위험", "위험")
+    # D: 기준월에 없던 매체를 새로 켰다
+    assert v["D"] == ("비교 불가", "위험", "비교 불가") and rows["D"]["c2"]["kind"] == "new"
+    assert abs(rows["A"]["relative"] + 0.2) < 1e-9
+
+    why = {m: [t for _, _, t in rows[m]["reasons"]] for m in "ABCD"}
+    # 40M ÷ 31일 = 1,290,323. 타사 프로모션은 기준월 프로모션으로 치지 않는다
+    assert why["A"][0] == "효율이 개선 중인데 상대 -20.0%p — 참작: 포화 구간(효율 곡선의 평균 효율이 처음부터 내려가고, 제안 일평균은 ₩1,290,323)"
+    assert rows["A"]["explained"]
+    # B도 곡선은 포화지만 늘린 매체라 포화로 설명되지 않는다
+    assert all(t.endswith("— 설명 불가") for t in why["B"]) and not rows["B"]["explained"]
+    assert "포화 아님(제안 일평균 ₩387,097, 평균 효율 정점 일 ₩1,000,000)" in why["C"][0]
+    assert "참작: 프로모션 시기가 작년과 다름" in why["C"][1]
+    assert not rows["C"]["explained"]   # 기준 3은 설명되지만 기준 2가 남는다
+    assert why["D"] == ["기준월에 없던 매체를 새로 켬 — 설명 불가"]
+
+    # 정액제 BRS는 판정하지 않고, 늘어난 비중을 가장 많이 내준 매체(A 50% → 40%)를 적는다
+    assert rows["BRS"]["fixed"] and "c1" not in rows["BRS"] and rows["BRS"]["source"] == "A"
+    # 재배분: |40−50| + |36−30| + |12−15| + |7−5| + |5−0| = 26%p ÷ 2 = 13%. 과거 12개월은 0이라 위험
+    assert abs(j["realloc"]["value"] - 0.13) < 1e-9 and j["realloc"]["risk"]
+    # 총합 효율: 기준월 270M ÷ 100M = 2.70, 모델 264M ÷ 100M = 2.64(내려감) — 시즌 주의가 아니다
+    assert not j["season"]["caution"]
+
+    t = b.tally([j])
+    assert (t["rows"], t["risk"], t["explained"]) == (4, 4, 1)
+    assert [i["media"] for _, i in t["top2_unexplained"]] == ["B"]   # 기준월 상위 2개는 A(50M) · B(30M)
+
+
+def test_missing_curves_or_promotions_are_never_counted_as_explained():
+    b = bt()
+    rows = {i["media"]: i for i in b.judge_month("2026-10", guide_plan(PROPOSAL), guide_data(), None, None)["media"]}
+    assert not rows["A"]["explained"] and "효율 곡선을 받지 못해 포화를 확인하지 못함" in rows["A"]["reasons"][0][2]
+    assert "프로모션 일정을 확인하지 못함" in rows["C"]["reasons"][1][2]
+
+
+def test_model_efficiency_rising_against_a_seasonal_drop_is_a_caution():
+    b = bt()
+    # 작년 10월 A 성과 40M → 총합 효율 2025-09 270M ÷ 100M = 2.70 → 2025-10 225M ÷ 100M = 2.25(−16.7%).
+    # 모델 기대 효율 (110 + 90 + 24 + 60 + 10)M ÷ 100M = 2.94는 기준월 2.70보다 높다
+    j = b.judge_month("2026-10", guide_plan({**PROPOSAL, "A": (40e6, 110e6)}), guide_data(ly_a_outcome=40e6), CURVES, [])
+    assert j["season"]["caution"]
+    # 같은 시즌 하락이어도 모델 기대 효율(2.64)이 기준월(2.70)보다 낮으면 주의가 아니다
+    assert not b.judge_month("2026-10", guide_plan(PROPOSAL), guide_data(ly_a_outcome=40e6), CURVES, [])["season"]["caution"]
+
+
+def test_improving_needs_the_base_month_above_three_months_ago():
+    b = bt()
+    # B 효율 3.0 → 1.0 → 2.5: 기준월이 직전 2개월 평균(2.0)보다 25% 높지만 M-3(3.0)보다 낮다 — 개선이 아니라 보합
+    data = guide_data()
+    data["B"].update({"2026-07": [30e6, 90e6], "2026-08": [30e6, 30e6], "2026-09": [30e6, 75e6]})
+    rows = {i["media"]: i for i in b.judge_month("2026-10", guide_plan(PROPOSAL), data, CURVES, [])["media"]}
+    assert (rows["B"]["c1"]["trend"], rows["B"]["c1"]["verdict"]) == ("보합", "해당 없음")
+
+
+def swing_data():
+    """X의 2025-10 → 2026-09 월간 증감(11개): ±5% 다섯 번, ±10% 세 번, +20%, −40%, +50%. 합계는 매달 100M이라 상대 변화 = 증감률.
+    절댓값 중앙값 10%, P90(정렬 11개의 9번째 · 0부터) 40%, 최댓값 50%. 기준월 X = 49,150,364.
+    Z: 2M(비중 2%) 고정, 효율 2.0 · 2.0 · 1.0(2026-07~09)으로 악화."""
+    steps = [.05, -.05, .05, -.05, .05, .10, -.10, .10, .20, -.40, .50]
+    x, data = 40e6, {"X": {}, "Y": {}, "Z": {}}
+    for k, mo in enumerate(months("2025-10", 12)):
+        if k:
+            x *= 1 + steps[k - 1]
+        data["X"][mo], data["Y"][mo] = [x, 2 * x], [98e6 - x, 98e6 - x]
+        data["Z"][mo] = [2e6, {"2026-07": 4e6, "2026-08": 4e6}.get(mo, 2e6)]
+    return data, x
+
+
+def test_swing_bands_follow_the_advertisers_own_history():
+    b = bt()
+    data, x = swing_data()
+    seen = {}
+    for r in (0.12, 0.35, 0.45):
+        prop = {"X": (x * (1 + r), 0), "Y": (100e6 - x * (1 + r) - 2.5e6, 0), "Z": (2.5e6, 0)}
+        rows = {i["media"]: i for i in b.judge_month("2026-10", guide_plan(prop), data, {}, [])["media"]}
+        seen[r] = rows["X"]["c2"]["verdict"]
+        z = rows["Z"]
+    # 15% 이내 정상 · P90(40%) 이하는 30%를 넘어도 주의 · P90을 넘으면 위험
+    assert seen == {0.12: "정상", 0.35: "주의", 0.45: "위험"}
+    assert abs(z["c2"]["p90"] - 0) < 1e-9 and z["c2"]["verdict"] == "주의" and z["c2"]["kind"] == "small"
+    # Z: 악화인데 +25%p라 원래 기준 1 위험이지만, 기준월 비중 2%라 참고로만 두고 위험 줄로 세지 않는다
+    assert (z["c1"]["verdict"], z["c1"]["raw"]) == ("참고", "위험") and not z["risk"]
+
+
+def test_p90_takes_the_rounded_position():
+    b = bt()
+    assert b.p90([.05] * 5 + [.10] * 3 + [.20, .40, .50]) == .40   # 11개: round(9.0) = 9번째
+    assert b.p90([1, 2, 3, 4, 5, 6]) == 6   # 6개: round(4.5) = 5번째(0.5는 올림)
 
 
 def test_a_failed_month_is_listed_and_the_rest_are_judged(tmp_path):
@@ -139,23 +278,24 @@ def test_a_failed_month_is_listed_and_the_rest_are_judged(tmp_path):
     save(tmp, 1, "get_ad_performance", ad_call("2025-08-01", "2026-10-31"), envelope())
     save(tmp, 2, "get_media_mix_plan", {"plan_id": "a"}, plan("2026-10"))
     save(tmp, 3, "get_media_mix_plan", {"plan_id": "b"}, plan("2026-09", status="failed"))
+    extras(tmp, 4, "p-2026-10")
     out = run(tmp, "build_report.py", "--months", "2026-09,2026-10", "--out", os.path.join(tmp, "r.html"))
     assert out["facts"]["months"] == ["2026-10"]
     assert out["facts"]["failed"] == [{"target_month": "2026-09", "error": "학습 데이터 부족"}]
 
 
-def test_a_medium_with_no_outcome_two_months_before_is_unknown_not_a_crash(tmp_path):
-    # 검색의 2026-07(i=10) 매출이 0이면 효율 추세를 셀 수 없다 — 판단 불가로 두고 보고서는 나온다
+def test_a_medium_with_no_outcome_in_a_past_month_does_not_crash(tmp_path):
+    # 검색의 2026-07 매출과 쿠팡의 작년 9월 매출이 0이면 효율이 0이다 — 추세 · 작년 효율 흐름을 0으로 나누다 죽지 않는다
     tmp = str(tmp_path)
     env = envelope()
     for row in env["rows"]:
-        if row["media"] == "검색" and row["month"] == "2026-07":
+        if (row["media"], row["month"]) in (("검색", "2026-07"), ("쿠팡", "2025-09")):
             row["매출"] = 0
     save(tmp, 1, "get_ad_performance", ad_call("2025-09-01", "2026-10-31"), env)
     save(tmp, 2, "get_media_mix_plan", {"plan_id": "a"}, plan("2026-10"))
+    extras(tmp, 3, "p-2026-10")
     out = run(tmp, "build_report.py", "--months", "2026-10", "--out", os.path.join(tmp, "r.html"))
-    assert ("검색", "trend") not in {(f["media"], f["check"]) for f in out["facts"]["flagged"]}
-    assert out["facts"]["counts"]["trend"] == 1   # 쿠팡만 남는다
+    assert out["facts"]["months"] == ["2026-10"]
 
 
 def test_a_saved_error_for_another_range_does_not_block_a_new_call(tmp_path):
@@ -193,6 +333,7 @@ def test_a_plan_without_remainder_fill_is_not_used(tmp_path):
     save(tmp, 2, "get_media_mix_plan", {"plan_id": "a"}, {**plan("2026-10"), "fill_remainder": False})
     assert run(tmp, "build_report.py", "--months", "2026-10")["missing_plans"] == ["2026-10"]
     save(tmp, 3, "get_media_mix_plan", {"plan_id": "b"}, {**plan("2026-10"), "fill_remainder": True})
+    extras(tmp, 4, "p-2026-10")
     assert run(tmp, "build_report.py", "--months", "2026-10", "--out", os.path.join(tmp, "r.html"))["out"]
 
 
@@ -212,12 +353,14 @@ def test_a_plan_with_the_same_budget_wins_but_another_budget_is_not_lost(tmp_pat
     p = plan("2026-10")
     save(tmp, 2, "get_media_mix_plan", {"plan_id": "a"}, p)
     save(tmp, 3, "get_media_mix_plan", {"plan_id": "b"}, {**p, "request": {**p["request"], "target_budget": 50_000_000}})
+    extras(tmp, 4, "p-2026-10")
     out = run(tmp, "build_report.py", "--months", "2026-10", "--out", os.path.join(tmp, "r.html"))
     assert out["facts"]["months"] == ["2026-10"]
     assert "₩37,690,909" in open(out["out"], encoding="utf-8").read()   # 총예산이 같은 계획(a)을 골랐다
     tmp2 = str(tmp_path / "other")
     save(tmp2, 1, "get_ad_performance", ad_call("2025-09-01", "2026-10-31"), envelope())
     save(tmp2, 2, "get_media_mix_plan", {"plan_id": "b"}, {**p, "request": {**p["request"], "target_budget": 37_690_910}})
+    extras(tmp2, 3, "p-2026-10")
     assert run(tmp2, "build_report.py", "--months", "2026-10", "--out", os.path.join(tmp2, "r.html"))["facts"]["months"] == ["2026-10"]
 
 
@@ -226,6 +369,7 @@ def test_a_result_beats_a_later_failure_of_the_same_month(tmp_path):
     save(tmp, 1, "get_ad_performance", ad_call("2025-09-01", "2026-10-31"), envelope())
     save(tmp, 2, "get_media_mix_plan", {"plan_id": "a"}, plan("2026-10"))
     save(tmp, 3, "get_media_mix_plan", {"plan_id": "b"}, {**plan("2026-10", status="failed"), "plan_id": "p-other"})
+    extras(tmp, 4, "p-2026-10")
     out = run(tmp, "build_report.py", "--months", "2026-10", "--out", os.path.join(tmp, "r.html"))
     assert out["facts"]["months"] == ["2026-10"] and out["facts"]["failed"] == []
 
@@ -235,6 +379,7 @@ def test_a_failed_later_change_keeps_the_earlier_result(tmp_path):
     tmp = str(tmp_path)
     save(tmp, 1, "get_ad_performance", ad_call("2025-09-01", "2026-10-31"), envelope())
     save(tmp, 2, "get_media_mix_plan", {"plan_id": "a"}, plan("2026-10", status="failed", number=1))
+    extras(tmp, 3, "p-2026-10")
     out = run(tmp, "build_report.py", "--months", "2026-10", "--out", os.path.join(tmp, "r.html"))
     assert out["facts"]["months"] == ["2026-10"] and out["facts"]["failed"] == []
 
@@ -243,6 +388,7 @@ def test_skipped_months_are_listed_in_the_report(tmp_path):
     tmp = str(tmp_path)
     save(tmp, 1, "get_ad_performance", ad_call("2025-08-01", "2026-10-31"), envelope())
     save(tmp, 2, "get_media_mix_plan", {"plan_id": "a"}, plan("2026-10"))
+    extras(tmp, 10, "p-2026-10")
     out = run(tmp, "build_report.py", "--months", "2026-10", "--skipped", "2026-08=계산이 30분 안에 끝나지 않음",
               "--out", os.path.join(tmp, "r.html"))
     assert out["facts"]["failed"] == [{"target_month": "2026-08", "error": "계산이 30분 안에 끝나지 않음"}]
@@ -272,8 +418,7 @@ def test_only_errors_of_plans_not_fetched_successfully_again_remain(tmp_path):
 
 
 def test_a_change_that_rounds_to_zero_has_no_minus_sign():
-    sys.path.insert(0, ASSETS)
-    import backtest
+    backtest = bt()
     assert backtest.fmt_pct(-0.0004) == "0.0%"
     assert backtest.fmt_pct(0.0004) == "0.0%"
     assert backtest.fmt_pct(-0.0006) == "-0.1%"

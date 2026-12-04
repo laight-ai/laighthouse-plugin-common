@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""백테스트 결과 → 판정 · HTML 보고서. 저장된 월 · 매체별 광고 성과 응답과 get_media_mix_plan 응답을 읽는다.
+"""백테스트 결과 → 판정 · HTML 보고서. 저장된 월 · 매체별 광고 성과, get_media_mix_plan, list_promotions,
+get_media_mix_reward_curves 응답을 읽는다.
 
 사용법:
   python3 assets/build_report.py --brand <브랜드> --cost <비용 지표> --outcome <성과 지표> --months 2026-03,2026-05 \
@@ -11,7 +12,8 @@
 출력(JSON 한 줄):
 - 광고 성과 응답이 모자라면 {"missing": [...]}, 오류면 {"errors": [...]}
 - 끝난 backtest 결과가 없는 달이 있으면 {"missing_plans": [달]}(마지막 조회가 오류로 끝난 계획이 있으면 plan_id 를 붙인 "errors"도)
-- 아니면 {"out": HTML 경로(모두 실패면 null), "facts": {months, counts, flagged, failed}}
+- 프로모션 · 효율 곡선 응답이 없으면 {"missing": [부를 호출]}(각 항목의 "tool"이 도구 이름이다). 오류 응답은 "확인하지 못함"으로 판정에 적는다
+- 아니면 {"out": HTML 경로(모두 실패면 null), "facts": {months, rows, risk_rows, …, failed}}
 """
 import argparse
 import os
@@ -40,7 +42,7 @@ def main(argv=None):
         if not months:
             if not skipped:
                 raise ValueError("--months 가 비었다")
-            bt.sr.emit({"out": None, "facts": bt.facts([], bt.count([]), skipped)})
+            bt.sr.emit({"out": None, "facts": bt.facts([], skipped)})
             return 0
         start, end = bt.window(months, today)
     except ValueError as exc:
@@ -64,19 +66,35 @@ def main(argv=None):
     if missing:
         bt.sr.emit({"missing_plans": missing, **({"errors": errors} if errors else {})})
         return 0
-    done = [bt.judge_month(m, found[m], data) for m in months if bt.has_result(found[m])]
+    ready = [m for m in months if bt.has_result(found[m])]
     failed = sorted([(m, bt.plan_error(found[m])) for m in months if not bt.has_result(found[m])] + skipped)
-    if not done:
-        bt.sr.emit({"out": None, "facts": bt.facts([], bt.count([]), failed)})
+    if not ready:
+        bt.sr.emit({"out": None, "facts": bt.facts([], failed)})
         return 0
-    page, counts = bt.render(a.brand, a.cost, a.outcome, done, failed)
+    promo = bt.sr.pick(recs, "list_promotions")
+    need = [] if promo is not None and bt.covers(promo, start, end) else [
+        {"tool": "list_promotions", "brand_name": a.brand, "start_date": start.isoformat(), "end_date": end.isoformat()}]
+    curves = {}
+    for m in ready:
+        pid = found[m].get("plan_id")
+        rec = bt.sr.pick(recs, "get_media_mix_reward_curves", plan_id=pid, media=None)
+        if rec is None:
+            need.append({"tool": "get_media_mix_reward_curves", "brand_name": a.brand, "plan_id": pid})
+        else:
+            curves[m] = bt.reward_curves(bt.sr.response_text(rec))
+    if need:
+        bt.sr.emit({"missing": need})
+        return 0
+    promos = bt.own_promotions(bt.sr.response_text(promo))
+    done = [bt.judge_month(m, found[m], data, curves[m], promos) for m in ready]
+    page = bt.render(a.brand, a.cost, a.outcome, done, failed)
     safe = re.sub(r'[\\/:*?"<>| ]', "_", a.brand)
     out = a.out or os.path.join(os.path.expanduser("~"), "Downloads", "laighthouse-reports",
                                 f"{safe}_media-mix-backtest_{months[0]}_{months[-1]}.html")
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     with open(out, "w", encoding="utf-8") as f:
         f.write(page)
-    bt.sr.emit({"out": out.replace("\\", "/"), "facts": bt.facts(done, counts, failed)})
+    bt.sr.emit({"out": out.replace("\\", "/"), "facts": bt.facts(done, failed)})
     return 0
 
 
