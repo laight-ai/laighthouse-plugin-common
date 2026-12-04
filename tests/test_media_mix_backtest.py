@@ -224,7 +224,7 @@ def test_a_result_beats_a_later_failure_of_the_same_month(tmp_path):
     tmp = str(tmp_path)
     save(tmp, 1, "get_ad_performance", ad_call("2025-09-01", "2026-10-31"), envelope())
     save(tmp, 2, "get_media_mix_plan", {"plan_id": "a"}, plan("2026-10"))
-    save(tmp, 3, "get_media_mix_plan", {"plan_id": "b"}, plan("2026-10", status="failed"))
+    save(tmp, 3, "get_media_mix_plan", {"plan_id": "b"}, {**plan("2026-10", status="failed"), "plan_id": "p-other"})
     out = run(tmp, "build_report.py", "--months", "2026-10", "--out", os.path.join(tmp, "r.html"))
     assert out["facts"]["months"] == ["2026-10"] and out["facts"]["failed"] == []
 
