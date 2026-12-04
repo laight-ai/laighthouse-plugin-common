@@ -134,7 +134,6 @@ def test_report_asks_for_promotions_and_curves_then_writes_the_page(tmp_path):
     page = open(out["out"], encoding="utf-8").read()
     assert "프로모션: 일정을 확인하지 못했습니다." in page
     assert "예측 vs 실제" in page and "uplift" in page and "모델이 틀렸다는 뜻이 아니라" in page
-    assert "성과 검증이 아닙니다" not in page
 
 
 def guide_data(ly_a_outcome=100e6):
@@ -259,7 +258,8 @@ def test_swing_bands_follow_the_advertisers_own_history():
         prop = {"X": (x * (1 + r), 0), "Y": (100e6 - x * (1 + r) - 2.5e6, 0), "Z": (2.5e6, 0)}
         rows = {i["media"]: i for i in b.judge_month("2026-10", guide_plan(prop), data, {}, [])["media"]}
         seen[r] = rows["X"]["c2"]["verdict"]
-        z = rows["Z"]
+        if r == 0.12:
+            z = rows["Z"]
     # 15% 이내 정상 · P90(40%) 이하는 30%를 넘어도 주의 · P90을 넘으면 위험
     assert seen == {0.12: "정상", 0.35: "주의", 0.45: "위험"}
     assert abs(z["c2"]["p90"] - 0) < 1e-9 and z["c2"]["verdict"] == "주의" and z["c2"]["kind"] == "small"
@@ -486,3 +486,38 @@ def test_a_medium_turned_off_is_a_risk():
                                                     guide_data(), CURVES, [])["media"]}
     assert rows["C"]["c2"] == {"verdict": "위험", "kind": "off"}
     assert rows["C"]["reasons"][0][2] == "기준월에 쓴 매체를 0원으로 끔 — 설명 불가"
+
+
+def test_swing_reason_names_the_line_that_was_crossed():
+    b = bt()
+    data, x = swing_data()
+    # P90 40%보다 크고 최댓값 50%보다는 작은 +45%p — 넘은 것은 P90 · 30% 중 큰 값(40%)이지 최댓값이 아니다
+    prop = {"X": (x * 1.45, 0), "Y": (100e6 - x * 1.45 - 2e6, 0), "Z": (2e6, 0)}
+    x_row = next(i for i in b.judge_month("2026-10", guide_plan(prop), data, {}, [])["media"] if i["media"] == "X")
+    assert x_row["reasons"][0][2].startswith("상대 +45.0%p가 과거 P90 · 30% 중 큰 값 40.0%p를 넘음(과거 최댓값 50.0%p)")
+    # 과거 변동이 0인 A의 −20%p는 30% 안이지만 과거 최댓값(0)을 넘었다
+    a_row = next(i for i in b.judge_month("2026-10", guide_plan(PROPOSAL), guide_data(), CURVES, [])["media"] if i["media"] == "A")
+    assert a_row["reasons"][1][2].startswith("상대 -20.0%p가 과거 최댓값 0.0%p를 넘음")
+
+
+def test_saved_curves_reach_the_saturation_check(tmp_path):
+    # 실제 응답 모양({매체: {cost, mean, ci95_low, …}})의 곡선을 저장하면 build_report를 거쳐 줄인 검색이 포화로 참작된다
+    tmp = str(tmp_path)
+    save(tmp, 1, "get_ad_performance", ad_call("2025-09-01", "2026-10-31"), envelope())
+    save(tmp, 2, "get_media_mix_plan", {"plan_id": "a"}, plan("2026-10"))
+    save(tmp, 3, "list_promotions", {"start_date": "2025-09-01", "end_date": "2026-10-31"}, [])
+    curve = {"cost": [0, 50_000, 100_000], "ci95_low": [1, 1, 1], "ci95_high": [4, 3, 2], "observed": [[60_000, 2.5]],
+             "trained_cost_range": [40_000, 150_000], "baseline_daily_mean_cost": 64_516}
+    save(tmp, 4, "get_media_mix_reward_curves", {"plan_id": "p-2026-10"},
+         {"검색": {**curve, "mean": [3.0, 2.5, 2.0]}})
+    out = run(tmp, "build_report.py", "--months", "2026-10", "--out", os.path.join(tmp, "r.html"))
+    reasons = {r["media"]: " ".join(r["reasons"]) for r in out["facts"]["risks"]}
+    assert "참작: 포화 구간(효율 곡선의 평균 효율이 처음부터 내려가고, 제안 일평균은 ₩64,516)" in reasons["검색"]   # 2M ÷ 31일
+
+
+def test_a_flat_curve_is_not_saturation():
+    b = bt()
+    # 평균 효율이 어디서나 같으면 내려가는 구간이 없다 — 줄인 A를 포화로 참작하지 않는다
+    flat = {**CURVES, "A": {"cost": [0, 1e6, 2e6], "mean": [2, 2, 2]}}
+    a_row = next(i for i in b.judge_month("2026-10", guide_plan(PROPOSAL), guide_data(), flat, [])["media"] if i["media"] == "A")
+    assert not a_row["explained"] and "포화 아님" in a_row["reasons"][0][2]

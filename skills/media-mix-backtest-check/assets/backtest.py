@@ -319,7 +319,7 @@ def judge_month(target, plan, data, curves, promos):
         item["c1"] = _trend(h, base, m, r, small)
         item["c2"] = _swing(h, base, m, cb, pr, r, small, share_p[m] - item["share_base"])
         item["c3"] = _season(h, target, m, r)
-        item["reasons"] = _reasons(item, h, base, target, (curves or {}).get(m), promos, curves is not None, days)
+        item["reasons"] = _reasons(item, base, target, (curves or {}).get(m), promos, curves is not None, days)
         item["risk"] = bool(item["reasons"])
         item["explained"] = item["risk"] and all(ok for _, ok, _ in item["reasons"])
         items.append(item)
@@ -338,7 +338,7 @@ def judge_month(target, plan, data, curves, promos):
             i["source"] = losers[0]["media"] if grew and losers and losers[0]["share_proposed"] < losers[0]["share_base"] else None
     return {
         "target_month": target, "base_month": base, "budget": budget, "base_total": base_total,
-        "total_change": total_change, "media": items, "top2": top2, "warnings": list(plan.get("warnings") or []),
+        "total_change": total_change, "media": items, "warnings": list(plan.get("warnings") or []),
         "realloc": {"value": moved, "past_max": max(past) if past else None, "risk": bool(past) and moved > max(past)},
         "season": {"base_eff": base_eff, "model_eff": model_eff, "last_year": ly_eff,
                    "caution": None not in (model_eff, base_eff, ly_eff) and model_eff > base_eff and ly_eff <= -LY_EFF},
@@ -417,7 +417,7 @@ def _season(h, target, m, r):
     return {"verdict": verdict, "spend": spend, "eff": eff, "relative": rel}
 
 
-def _reasons(item, h, base, target, curve, promos, have_curves, days):
+def _reasons(item, base, target, curve, promos, have_curves, days):
     """위험마다 (기준, 데이터로 설명되는가, 한 줄 이유). 참작하는 이유는 지침대로 포화와 프로모션(일회성)뿐이다."""
     out = []
     r = item["relative"]
@@ -433,7 +433,9 @@ def _reasons(item, h, base, target, curve, promos, have_curves, days):
         elif c.get("kind") == "off":
             what, cut = "기준월에 쓴 매체를 0원으로 끔", False
         elif key == "c2":
-            what = f"상대 {fmt_pp(r)}가 과거 P90 {fmt_pct(c['p90'], False)} · 최댓값 {fmt_pct(c['max'], False)} 기준을 넘음"
+            line = max(c["p90"], LIMIT)
+            what = (f"상대 {fmt_pp(r)}가 과거 최댓값 {fmt_share(c['max'])}p를 넘음" if abs(r) > c["max"] and abs(r) <= line
+                    else f"상대 {fmt_pp(r)}가 과거 P90 · 30% 중 큰 값 {fmt_share(line)}p를 넘음(과거 최댓값 {fmt_share(c['max'])}p)")
         else:
             what = f"작년 같은 시기 효율 {fmt_pct(c['eff'])}인데 상대 {fmt_pp(r)}"
         why = None
@@ -469,7 +471,7 @@ def _peak(curve):
     if not isinstance(cost, list) or not isinstance(mean, list) or not cost or len(cost) != len(mean):
         return None
     valid = [i for i in range(len(mean)) if isinstance(mean[i], (int, float))]
-    return cost[max(valid, key=lambda i: mean[i])] if valid else None
+    return cost[max(valid, key=lambda i: (mean[i], i))] if valid else None   # 평평하면 마지막 점 — 내려가는 구간이 없다
 
 
 def tally(months):
