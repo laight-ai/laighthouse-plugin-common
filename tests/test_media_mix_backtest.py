@@ -246,7 +246,11 @@ def test_one_month_is_open_and_several_months_start_folded():
                                                     for t in ("2026-09", "2026-10")], [])
     # 달이 여럿이면 모두 접힌 채로 시작하고, 접힌 제목에도 M-1 실집행과 총예산이 보인다
     assert two.count("<details class='card month'>") == 2 and "<details class='card month' open>" not in two
-    assert "<summary class='card-head'><h2>2026년 10월 예산안</h2><div class='sub'>M-1(2026년 9월) 실집행" in two
+    # M-1 실집행 100M(2026년 9월 비용 합) → 총예산 100M(계획의 target_budget), 변화 0
+    assert ("<summary class='card-head'><h2>2026년 10월 예산안</h2><div class='totals'>"
+            "<div><span>M-1(2026년 9월) 실집행</span><b>₩100,000,000</b></div>"
+            "<div><span>2026년 10월 총예산</span><b>₩100,000,000</b></div>"
+            "<div><span>M-1 대비 변화</span><b>₩0 (0.0%)</b></div></div></summary>") in two
     assert "달 제목을 누르면 펼쳐집니다." in two
     # 예측 vs 실제는 달 안에서 따로 접힌다
     assert two.count("<details class='ref'><summary>참고: 예측 vs 실제</summary>") == 2

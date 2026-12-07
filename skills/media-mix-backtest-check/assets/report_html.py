@@ -27,7 +27,8 @@ td{border-bottom:1px solid #eef0f3;padding:7px 10px;vertical-align:top}.num{text
 .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
 .reasons{margin-top:8px;border-radius:8px;padding:8px 12px;font-size:13px;background:#fdecec;border:1px solid #f6c9c9}.reasons.explained{background:#eef9f4;border-color:#c7e8d9}
 .reasons div{margin:2px 0}.plan-why{margin-top:12px;background:#f3f7ff;border:1px solid #d6e3fb;border-radius:10px;padding:10px 14px;font-size:13px}.plan-why h4{margin:0 0 4px;font-size:13px}.plan-why p{margin:0 0 4px}tr.total td{font-weight:700;background:#fafbfc}details.ref{padding:0 20px 14px}details.ref>summary{cursor:pointer;padding:10px 0;font-weight:600}
-.month>summary{display:block;cursor:pointer;list-style:none}.month>summary::-webkit-details-marker{display:none}.month>summary h2::before{content:'▸';display:inline-block;width:1.1em;color:#6b7683}.month[open]>summary h2::before{content:'▾'}.month:not([open])>summary{border-bottom:0}"""
+.month>summary{display:block;cursor:pointer;list-style:none}.month>summary::-webkit-details-marker{display:none}.month>summary h2::before{content:'▸';display:inline-block;width:1.1em;color:#6b7683}.month[open]>summary h2::before{content:'▾'}.month:not([open])>summary{border-bottom:0}
+.totals{display:flex;flex-wrap:wrap;gap:8px 40px;margin-top:10px}.totals>div>span{display:block;font-size:12px;color:#4f5a66}.totals b{font-size:18px;font-weight:600;font-variant-numeric:tabular-nums}"""
 
 TAG = {"정상": "ok", "주의": "warn", "기준 벗어남": "flag"}
 
@@ -420,9 +421,13 @@ def render(brand, cost_metric, outcome_metric, months, failed, analysis=None):
             f"<li>{e(label(m))}: {e(err or '사유 없음')}</li>" for m, err in failed) + "</ul></div>")
     opened = " open" if len(months) == 1 else ""
     for m in months:
+        diff = m["budget"] - m["base_total"]
+        amount = ("+" if diff > 0 else "-" if diff < 0 else "") + fmt_won(abs(diff))
         parts.append(f"<details class='card month'{opened}><summary class='card-head'><h2>{label(m['target_month'])} 예산안</h2>"
-                     f"<div class='sub'>M-1({label(m['base_month'])}) 실집행 {fmt_won(m['base_total'])} → 총예산 {fmt_won(m['budget'])}"
-                     f"(총예산 증감 {fmt_pct(m['total_change'])})</div></summary><div class='card-body'>"
+                     f"<div class='totals'><div><span>M-1({label(m['base_month'])}) 실집행</span><b>{fmt_won(m['base_total'])}</b></div>"
+                     f"<div><span>{label(m['target_month'])} 총예산</span><b>{fmt_won(m['budget'])}</b></div>"
+                     f"<div><span>M-1 대비 변화</span><b>{signed(amount)} ({signed(fmt_pct(m['total_change']))})</b></div></div>"
+                     "</summary><div class='card-body'>"
                      f"{analysis_html(analysis[m['target_month']]) if (analysis or {}).get(m['target_month']) else ''}{month_notes(m)}</div>"
                      )
         for i in sorted(m["media"], key=lambda i: i["fixed"]):   # 정액제 매체는 맨 아래
