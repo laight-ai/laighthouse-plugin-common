@@ -536,7 +536,7 @@ def _plan_why(item, gain, curve, base_days, days):
     rank = 1 + sum(v > mine for _, v in ranked)
     place = "가장 많습니다" if rank == 1 else "가장 적습니다" if rank == len(ranked) else f"{rank}번째입니다"
     where = f"M-1 하루 평균 {fmt_won(xb)}에서 이 매체에 1원을 더 쓰면" if xb else "M-1에 쓰지 않은 이 매체에 1원을 처음 쓰면"
-    text = [f"예산안은 1원을 더 썼을 때 성과가 가장 많이 늘어나는 매체로 예산을 옮깁니다. "
+    text = [f"예산 증가에 대한 성과 효율이 가장 좋은 매체로 예산을 재분배합니다. "
             f"효율 곡선으로 보면 {where} 성과가 {fmt_eff(mine)} 늘어, 효율 곡선이 있는 매체 {len(ranked)}개 중 {place}."]
     if after is not None and fmt_eff(after) != fmt_eff(mine):
         text.append(f"예산안대로 하루 평균 {josa(fmt_won(xp), '을')} 쓰면 이 값은 {josa(fmt_eff(after), '으로')} "

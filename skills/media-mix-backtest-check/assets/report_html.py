@@ -288,12 +288,12 @@ def criteria(cost_metric, outcome_metric):
     e = html.escape
     eff = f"효율({e(outcome_metric)} ÷ {e(cost_metric)})"
     box = [("기준 1 — 성과 추세와 예산 방향",
-            "최근 3개월 효율이 좋아지는 매체를 줄이거나, 나빠지는 매체를 늘리지 않았는지 판단합니다.",
+            "최근 3개월 간 효율 변화에 거스르지 않는지 판단합니다.",
             [f"M-1 {eff}이 직전 2개월 평균보다 10% 이상 높고 M-3보다 높으면 개선, 10% 이상 낮고 M-3보다 낮으면 악화, 그 밖은 보합입니다.",
              "개선인데 상대 −5%p보다 더 줄이거나 악화인데 +5%p보다 더 늘리면 기준 벗어남, 방향은 반대지만 5%p 이내면 주의, 맞는 방향이면 크기와 상관없이 정상입니다.",
              "보합은 정상으로 두고 기준 2 · 3으로 봅니다. M-1 비중 3% 미만 매체는 참고로만 표시합니다."]),
            ("기준 2 — 과거 변동폭",
-            "그 매체가 과거에 실제로 움직이던 폭보다 크게 늘리거나 줄이지 않았는지 판단합니다.",
+            "과거 변동폭보다 크게 변하지 않았는지 판단합니다.",
             ["M-1 이전 12개월의 월간 상대 변화 절댓값(최대 11개, 3개 미만이면 판정 불가)으로 중앙값 · P90 · 최댓값을 구합니다.",
              "과거 중앙값 이하이거나 ±15%p 이내면 정상, P90과 30%p 중 큰 값을 넘거나 과거 최댓값을 넘으면 기준 벗어남, 그 사이는 주의입니다.",
              "M-1에 쓴 매체를 0원으로 만들거나 새로 켜면 기준 벗어남입니다. M-1 비중 3% 미만 매체는 비중 변화가 ±1%p 이내면 주의까지만 둡니다."]),
@@ -359,8 +359,7 @@ def explain_html(found, draw):
     chart = "" if not sat else saturation_chart(sat) if draw else "<div class='sub'>효율 곡선 그림은 앞 칸에 있습니다.</div>"
     if ok:
         return f"<div class='reasons explained'><b>데이터로 설명됨</b> {html.escape(text)}{chart}</div>"
-    return ("<div class='reasons'><b>설명되지 않음</b> "
-            + html.escape(" ".join(x for x in (text, "포화 · 프로모션으로 설명할 근거를 찾지 못했습니다.") if x)) + chart + "</div>")
+    return "<div class='reasons'><b>과거 데이터로 설명되지 않음</b>" + (f" {html.escape(text)}" if text else "") + chart + "</div>"
 
 
 def saturation_chart(sat):
@@ -412,8 +411,6 @@ def render(brand, cost_metric, outcome_metric, months, failed, analysis=None):
              "<link rel='stylesheet' href='https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css'>"
              f"<style>{CSS}</style></head><body><div class='page'>",
              f"<h1>{title}</h1>",
-             f"<div class='sub'>지표 {e(cost_metric)} · {e(outcome_metric)} · 대상 달 {e(', '.join(label(m['target_month']) for m in months))}"
-             + (" · 달 제목을 누르면 펼쳐집니다." if len(months) > 1 else "") + "</div>",
              criteria(cost_metric, outcome_metric)]
     if failed:
         parts.append("<div class='note'><b>계산하지 못한 달</b><ul>" + "".join(

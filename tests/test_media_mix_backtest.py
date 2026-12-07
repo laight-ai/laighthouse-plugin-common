@@ -241,7 +241,7 @@ def test_one_month_is_open_and_several_months_start_folded():
     b = bt()
     import report_html
     one = report_html.render(BRAND, "광고비", "매출", [b.judge_month("2026-10", guide_plan(PROPOSAL), guide_data(), CURVES, [])], [])
-    assert one.count("<details class='card month' open>") == 1 and "달 제목을 누르면 펼쳐집니다." not in one
+    assert one.count("<details class='card month' open>") == 1
     two = report_html.render(BRAND, "광고비", "매출", [b.judge_month(t, guide_plan(PROPOSAL), guide_data(), CURVES, [])
                                                     for t in ("2026-09", "2026-10")], [])
     # 달이 여럿이면 모두 접힌 채로 시작하고, 접힌 제목에도 M-1 실집행과 총예산이 보인다
@@ -251,7 +251,6 @@ def test_one_month_is_open_and_several_months_start_folded():
             "<div><span>M-1(2026년 9월) 실집행</span><b>₩100,000,000</b></div>"
             "<div><span>2026년 10월 총예산</span><b>₩100,000,000</b></div>"
             "<div><span>M-1 대비 변화</span><b>₩0 (0.0%)</b></div></div></summary>") in two
-    assert "달 제목을 누르면 펼쳐집니다." in two
     # 예측 vs 실제는 달 안에서 따로 접힌다
     assert two.count("<details class='ref'><summary>참고: 예측 vs 실제</summary>") == 2
 
@@ -379,7 +378,7 @@ def test_an_unexplained_medium_says_why_the_plan_moved_it():
     # B는 악화 중에 늘려 기준 1을 벗어났고 설명되지 않는다 — 곡선이 최근 흐름을 약하게만 본다는 단서를 붙인다.
     # 제안 하루 평균 36M ÷ 31일 = 1,161,290은 1M → 2M 구간이라 0.00
     assert rows["B"]["plan_why"]["text"] == (
-        "예산안은 1원을 더 썼을 때 성과가 가장 많이 늘어나는 매체로 예산을 옮깁니다. "
+        "예산 증가에 대한 성과 효율이 가장 좋은 매체로 예산을 재분배합니다. "
         "효율 곡선으로 보면 M-1 하루 평균 ₩1,000,000에서 이 매체에 1원을 더 쓰면 성과가 2.00 늘어, 효율 곡선이 있는 매체 3개 중 가장 많습니다. "
         "예산안대로 하루 평균 ₩1,161,290을 쓰면 이 값은 0.00으로 줄어듭니다. "
         "다만 효율 곡선은 M-1 ~ M-4와 전년 동월의 실적 데이터를 학습합니다. 최근 데이터일수록 가중치를 높이지만 그 차이가 크지 않아, "
@@ -391,6 +390,8 @@ def test_an_unexplained_medium_says_why_the_plan_moved_it():
     assert {r["media"] for r in b.facts([j], [])["risks"] if "plan_why" in r} == {"B", "C"}
     page = report_html.render(BRAND, "광고비", "매출", [j], [])
     sec = {m: page[page.index(f"<h3>{m}</h3>"):] for m in "AB"}
+    # 설명되지 않는 칸은 이름표만, 포화를 확인한 B는 확인 결과를 붙인다(늘린 매체라 포화로 설명되지 않는다)
+    assert "<div class='reasons'><b>과거 데이터로 설명되지 않음</b></div>" in sec["B"] and "근거를 찾지 못했습니다" not in page
     assert "예산안이 이렇게 배분한 이유" in sec["B"][:sec["B"].index("<h3>C</h3>")]
     assert "<title>예산안 하루 평균 지출에서 · B 0.00</title>" in sec["B"]
     assert "예산안이 이렇게 배분한 이유" not in sec["A"][:sec["A"].index("<h3>B</h3>")]
