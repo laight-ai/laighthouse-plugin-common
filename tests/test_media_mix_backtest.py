@@ -349,6 +349,43 @@ def test_trend_direction_decides_caution_and_normal():
     assert verdict("A", 47e6) == "기준 벗어남" and verdict("B", 33e6) == "기준 벗어남"
 
 
+def test_an_unexplained_medium_says_why_the_plan_moved_it():
+    b = bt()
+    import report_html
+    j = b.judge_month("2026-10", guide_plan(PROPOSAL), guide_data(), CURVES, [])
+    rows = {i["media"]: i for i in j["media"]}
+    # 1원을 더 쓸 때 늘어나는 성과 = (하루 비용 × 평균 효율)의 구간 기울기. DOWN: 0 → 1M 구간 2.0, 1M → 2M 구간 0.0.
+    # C(평균 1 · 2 · 1.5): 0 → 1M 구간 2.0. M-1(2026년 9월, 30일) 하루 평균 A 1,666,667 → 0.00, B 1,000,000 → 2.00, C 500,000 → 2.00
+    assert rows["B"]["plan_why"]["bars"] == [("B", 2.0), ("C", 2.0), ("A", 0.0)]
+    # B는 악화 중에 늘려 기준 1을 벗어났고 설명되지 않는다 — 곡선이 최근 흐름을 약하게만 본다는 단서를 붙인다.
+    # 제안 하루 평균 36M ÷ 31일 = 1,161,290은 1M → 2M 구간이라 0.00
+    assert rows["B"]["plan_why"]["text"] == (
+        "예산안은 1원을 더 썼을 때 성과가 가장 많이 늘어나는 매체로 예산을 옮깁니다. "
+        "효율 곡선으로 보면 M-1 하루 평균 ₩1,000,000에서 이 매체에 1원을 더 쓰면 성과가 2.00 늘어, 효율 곡선이 있는 매체 3개 중 가장 많습니다. "
+        "예산안대로 하루 평균 ₩1,161,290을 쓰면 이 값은 0.00으로 줄어듭니다. "
+        "다만 효율 곡선은 M-1부터 M-4까지와 작년 같은 달의 하루 실적을 함께 배우고 오래된 날을 조금 덜 믿을 뿐이라, "
+        "최근 3개월 동안 효율이 나빠진 흐름은 약하게만 반영됩니다.")
+    # C는 기준 1이 정상이라 단서가 없고, 제안 하루 평균 387,097도 같은 구간(2.00)이라 바뀐 값을 적지 않는다
+    assert rows["C"]["plan_why"]["text"].endswith("효율 곡선이 있는 매체 3개 중 가장 많습니다.")
+    # A는 모든 기준 벗어남이 포화로 설명되고, D는 효율 곡선이 없어 이유를 적지 않는다
+    assert "plan_why" not in rows["A"] and rows["D"]["plan_why"] is None
+    assert {r["media"] for r in b.facts([j], [])["risks"] if "plan_why" in r} == {"B", "C"}
+    page = report_html.render(BRAND, "광고비", "매출", [j], [])
+    sec = {m: page[page.index(f"<h3>{m}</h3>"):] for m in "AB"}
+    assert "예산안이 이렇게 배분한 이유" in sec["B"][:sec["B"].index("<h3>C</h3>")]
+    assert "<title>예산안 하루 평균 지출에서 · B 0.00</title>" in sec["B"]
+    assert "예산안이 이렇게 배분한 이유" not in sec["A"][:sec["A"].index("<h3>B</h3>")]
+
+
+def test_particles_follow_the_last_sound_of_a_number():
+    b = bt()
+    assert [b.josa(t, "을") for t in ("₩1,161,290", "₩257,282", "₩1,290,323", "₩5,000,000")] == [
+        "₩1,161,290을", "₩257,282를", "₩1,290,323을", "₩5,000,000을"]
+    # 으로: 받침 없음 · ㄹ 받침 뒤는 로
+    assert [b.josa(t, "으로") for t in ("5.43", "9.04", "5.97", "0.00")] == ["5.43으로", "9.04로", "5.97로", "0.00으로"]
+    assert b.josa("₩387,097", "은") == "₩387,097은" and b.josa("₩103,729", "은") == "₩103,729는"
+
+
 def swing_data():
     """X의 2025-10 → 2026-09 월간 증감(11개): ±5% 다섯 번, ±10% 세 번, +20%, −40%, +50%. 합계는 매달 100M이라 상대 변화 = 증감률.
     절댓값 중앙값 10%, P90(정렬 11개의 9번째 · 0부터) 40%, 최댓값 50%. M-1 X = 49,150,364.

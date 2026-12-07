@@ -26,7 +26,7 @@ td{border-bottom:1px solid #eef0f3;padding:7px 10px;vertical-align:top}.num{text
 .chart{display:block;width:100%;max-width:420px;height:auto;margin:4px 0 2px}.legend{font-size:11px;color:#5b6570;display:flex;flex-wrap:wrap;gap:4px 12px;margin-bottom:6px}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
 .reasons{margin-top:8px;border-radius:8px;padding:8px 12px;font-size:13px;background:#fdecec;border:1px solid #f6c9c9}.reasons.explained{background:#eef9f4;border-color:#c7e8d9}
-.reasons div{margin:2px 0}tr.total td{font-weight:700;background:#fafbfc}details{padding:0 20px 14px}summary{cursor:pointer;padding:10px 0;font-weight:600}"""
+.reasons div{margin:2px 0}.plan-why{margin-top:12px;background:#f3f7ff;border:1px solid #d6e3fb;border-radius:10px;padding:10px 14px;font-size:13px}.plan-why h4{margin:0 0 4px;font-size:13px}.plan-why p{margin:0 0 4px}tr.total td{font-weight:700;background:#fafbfc}details{padding:0 20px 14px}summary{cursor:pointer;padding:10px 0;font-weight:600}"""
 
 TAG = {"정상": "ok", "주의": "warn", "기준 벗어남": "flag"}
 
@@ -153,10 +153,11 @@ C3_NOTE = {"기준 벗어남": lambda c: ("작년 효율이 15% 이상 떨어졌
            "정상": lambda c: "작년 흐름과 크게 어긋나지 않습니다."}
 
 
-def change_bars(groups):
-    """증감률 막대(0을 가운데 두고 +는 오른쪽 · −는 왼쪽). groups: [(무엇과 무엇을 견준 증감률인지, [(이름, 증감률, 색)])]."""
+def change_bars(groups, fmt=fmt_pct, label="증감률 비교", zero_left=False):
+    """막대(0을 가운데 두고 +는 오른쪽 · −는 왼쪽). groups: [(무엇과 무엇을 견준 값인지, [(이름, 값, 색)])]. fmt: 값 서식.
+    zero_left: 음수가 없을 때 0을 왼쪽에 두고 막대를 넓게 쓴다."""
     lim = max([abs(v) for _, g in groups for _, v, _ in g if v is not None] + [0.1]) * 1.15
-    lx, mid, half, h = 150, 290, 80, 22
+    lx, mid, half, h = (150, 156, 214, 22) if zero_left else (150, 290, 80, 22)
 
     def w(v):
         return half * min(abs(v), lim) / lim
@@ -172,12 +173,12 @@ def change_bars(groups):
             out.append(f"<line x1='{mid}' x2='{mid}' y1='{yy}' y2='{yy + h}' stroke='#c9ced6'/>"
                        f"<text x='{lx - 6}' y='{yy + 12}' font-size='11' fill='#3a4450' text-anchor='end'>{html.escape(name)}</text>"
                        f"<rect x='{x:.1f}' y='{yy + 2}' width='{max(w(v), 1):.1f}' height='13' rx='2' fill='{color}'>"
-                       f"<title>{html.escape(title)} · {html.escape(name)} {fmt_pct(v)}</title></rect>"
+                       f"<title>{html.escape(title)} · {html.escape(name)} {fmt(v)}</title></rect>"
                        f"<text x='{(mid + w(v) + 4) if v >= 0 else (mid - w(v) - 4):.1f}' y='{yy + 12}' font-size='11' fill='#262c34'"
-                       f" text-anchor='{'start' if v >= 0 else 'end'}'>{fmt_pct(v)}</text>")
+                       f" text-anchor='{'start' if v >= 0 else 'end'}'>{fmt(v)}</text>")
             yy += h
         yy += 8
-    return f"<svg class='chart' viewBox='0 0 420 {yy}' role='img' aria-label='증감률 비교'>" + "".join(out) + "</svg>"
+    return f"<svg class='chart' viewBox='0 0 420 {yy}' role='img' aria-label='{label}'>" + "".join(out) + "</svg>"
 
 
 ZONE = {"정상": "#e3f4ec", "주의": "#fdeccc", "기준 벗어남": "#f9dada"}
@@ -331,7 +332,22 @@ def medium_html(i, m):
                      + explain_html(found, not drawn) + "</div>")
         drawn = drawn or bool(found and found[2])   # 같은 매체의 효율 곡선은 한 번만 그린다
     judge = "".join(cells)
-    return f"<div class='medium'>{head}{nums}<div class='judge'>{judge}</div></div>"
+    return f"<div class='medium'>{head}{nums}<div class='judge'>{judge}</div>{plan_why_html(i)}</div>"
+
+
+def plan_why_html(i):
+    """설명되지 않는 기준 벗어남이 있는 매체: 예산안이 왜 그렇게 배분했는지(효율 곡선상 1원을 더 쓸 때 늘어나는 성과)와 그 비교 막대."""
+    why = i.get("plan_why")
+    if not why:
+        return ""
+    groups = [("M-1 하루 평균 지출에서 1원을 더 쓸 때 늘어나는 성과",
+               [(m, v, "#2f6fde" if m == i["media"] else "#9aa3ad") for m, v in why["bars"]])]
+    if why["after"] is not None:
+        groups.append(("예산안 하루 평균 지출에서", [(i["media"], why["after"], "#2f6fde")]))
+    return ("<div class='plan-why'><h4>예산안이 이렇게 배분한 이유</h4>"
+            + "".join(f"<p>{html.escape(x)}</p>" for x in why["lines"])
+            + change_bars(groups, fmt_eff, "1원을 더 쓸 때 늘어나는 성과", zero_left=all(v >= 0 for _, g in groups for _, v, _ in g))
+            + "</div>")
 
 
 def explain_html(found, draw):
