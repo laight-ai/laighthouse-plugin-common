@@ -237,6 +237,21 @@ def test_report_puts_fixed_media_last_and_marks_changes_with_arrows():
     assert "상대 -" not in a and "참작:" not in a   # 이유는 상대 변화 대신 두 증감률을 문장으로 적는다
 
 
+def test_one_month_is_open_and_several_months_start_folded():
+    b = bt()
+    import report_html
+    one = report_html.render(BRAND, "광고비", "매출", [b.judge_month("2026-10", guide_plan(PROPOSAL), guide_data(), CURVES, [])], [])
+    assert one.count("<details class='card month' open>") == 1 and "달 제목을 누르면 펼쳐집니다." not in one
+    two = report_html.render(BRAND, "광고비", "매출", [b.judge_month(t, guide_plan(PROPOSAL), guide_data(), CURVES, [])
+                                                    for t in ("2026-09", "2026-10")], [])
+    # 달이 여럿이면 모두 접힌 채로 시작하고, 접힌 제목에도 M-1 실집행과 총예산이 보인다
+    assert two.count("<details class='card month'>") == 2 and "<details class='card month' open>" not in two
+    assert "<summary class='card-head'><h2>2026년 10월 예산안</h2><div class='sub'>M-1(2026년 9월) 실집행" in two
+    assert "달 제목을 누르면 펼쳐집니다." in two
+    # 예측 vs 실제는 달 안에서 따로 접힌다
+    assert two.count("<details class='ref'><summary>참고: 예측 vs 실제</summary>") == 2
+
+
 def test_swing_chart_bands_match_the_verdict_lines():
     b = bt()
     import report_html

@@ -26,7 +26,8 @@ td{border-bottom:1px solid #eef0f3;padding:7px 10px;vertical-align:top}.num{text
 .chart{display:block;width:100%;max-width:420px;height:auto;margin:4px 0 2px}.legend{font-size:11px;color:#5b6570;display:flex;flex-wrap:wrap;gap:4px 12px;margin-bottom:6px}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
 .reasons{margin-top:8px;border-radius:8px;padding:8px 12px;font-size:13px;background:#fdecec;border:1px solid #f6c9c9}.reasons.explained{background:#eef9f4;border-color:#c7e8d9}
-.reasons div{margin:2px 0}.plan-why{margin-top:12px;background:#f3f7ff;border:1px solid #d6e3fb;border-radius:10px;padding:10px 14px;font-size:13px}.plan-why h4{margin:0 0 4px;font-size:13px}.plan-why p{margin:0 0 4px}tr.total td{font-weight:700;background:#fafbfc}details{padding:0 20px 14px}summary{cursor:pointer;padding:10px 0;font-weight:600}"""
+.reasons div{margin:2px 0}.plan-why{margin-top:12px;background:#f3f7ff;border:1px solid #d6e3fb;border-radius:10px;padding:10px 14px;font-size:13px}.plan-why h4{margin:0 0 4px;font-size:13px}.plan-why p{margin:0 0 4px}tr.total td{font-weight:700;background:#fafbfc}details.ref{padding:0 20px 14px}details.ref>summary{cursor:pointer;padding:10px 0;font-weight:600}
+.month>summary{display:block;cursor:pointer;list-style:none}.month>summary::-webkit-details-marker{display:none}.month>summary h2::before{content:'▸';display:inline-block;width:1.1em;color:#6b7683}.month[open]>summary h2::before{content:'▾'}.month:not([open])>summary{border-bottom:0}"""
 
 TAG = {"정상": "ok", "주의": "warn", "기준 벗어남": "flag"}
 
@@ -411,20 +412,22 @@ def render(brand, cost_metric, outcome_metric, months, failed, analysis=None):
              "<link rel='stylesheet' href='https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css'>"
              f"<style>{CSS}</style></head><body><div class='page'>",
              f"<h1>{title}</h1>",
-             f"<div class='sub'>지표 {e(cost_metric)} · {e(outcome_metric)} · 대상 달 {e(', '.join(label(m['target_month']) for m in months))}</div>",
+             f"<div class='sub'>지표 {e(cost_metric)} · {e(outcome_metric)} · 대상 달 {e(', '.join(label(m['target_month']) for m in months))}"
+             + (" · 달 제목을 누르면 펼쳐집니다." if len(months) > 1 else "") + "</div>",
              criteria(cost_metric, outcome_metric)]
     if failed:
         parts.append("<div class='note'><b>계산하지 못한 달</b><ul>" + "".join(
             f"<li>{e(label(m))}: {e(err or '사유 없음')}</li>" for m, err in failed) + "</ul></div>")
+    opened = " open" if len(months) == 1 else ""
     for m in months:
-        parts.append(f"<section class='card'><div class='card-head'><h2>{label(m['target_month'])} 예산안</h2>"
+        parts.append(f"<details class='card month'{opened}><summary class='card-head'><h2>{label(m['target_month'])} 예산안</h2>"
                      f"<div class='sub'>M-1({label(m['base_month'])}) 실집행 {fmt_won(m['base_total'])} → 총예산 {fmt_won(m['budget'])}"
-                     f"(총예산 증감 {fmt_pct(m['total_change'])})</div></div><div class='card-body'>"
+                     f"(총예산 증감 {fmt_pct(m['total_change'])})</div></summary><div class='card-body'>"
                      f"{analysis_html(analysis[m['target_month']]) if (analysis or {}).get(m['target_month']) else ''}{month_notes(m)}</div>"
                      )
         for i in sorted(m["media"], key=lambda i: i["fixed"]):   # 정액제 매체는 맨 아래
             parts.append(medium_html(i, m))
-        parts.append("<details><summary>참고: 예측 vs 실제</summary>"
+        parts.append("<details class='ref'><summary>참고: 예측 vs 실제</summary>"
                      "<div class='sub'>실제 집행 배분이 제안과 달라 uplift 검증이 아닙니다. 예측이 실제 흐름과 크게 어긋나는지만 참고로 봅니다.</div>"
                      f"<div class='wrap'><table><thead><tr><th>매체</th><th class='num'>제안 {e(cost_metric)}</th><th class='num'>실제 {e(cost_metric)}</th>"
                      f"<th class='num'>예측 {e(outcome_metric)}</th><th class='num'>실제 {e(outcome_metric)}</th>"
@@ -435,6 +438,6 @@ def render(brand, cost_metric, outcome_metric, months, failed, analysis=None):
                          f"<td class='num'>{won(a['proposed_outcome']):,}</td><td class='num'>{won(a['outcome']):,}</td>"
                          f"<td class='num'>{fmt_eff(a['proposed_outcome'] / a['proposed_cost'] if a['proposed_cost'] else None)}</td>"
                          f"<td class='num'>{fmt_eff(a['outcome'] / a['cost'] if a['cost'] else None)}</td></tr>")
-        parts.append("</tbody></table></div></details></section>")
+        parts.append("</tbody></table></div></details></details>")
     parts.append("</div></body></html>")
     return "".join(parts)
