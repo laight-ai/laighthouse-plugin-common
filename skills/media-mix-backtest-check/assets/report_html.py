@@ -73,6 +73,10 @@ def judge_c1(c, base):
     if c["verdict"] == "참고":
         lines.append(f"M-1 비중이 3% 미만이라 참고로만 봅니다(원래 판정 {c['raw']}).")
     elif c["trend"] == "보합" and c["verdict"] == "정상":
+        e0, e1, e2 = c["effs"]
+        avg = (e0 + e1) / 2
+        if e2 >= (1 + TREND) * avg or e2 <= (1 - TREND) * avg:   # 그림의 보합 범위 밖인데 M-3 조건 때문에 보합인 경우
+            lines.append(f"M-1이 보합 범위 밖이지만 M-3({fmt_eff(e0)})보다 {'높지' if e2 > avg else '낮지'} 않아 보합입니다.")
         lines.append("보합이라 추세와 어긋날 방향이 없습니다. 예산 폭은 기준 2 · 3으로 봅니다.")
     elif c["verdict"] == "판정 불가":
         lines.append("효율을 구할 수 없는 달이 있어 판정하지 않았습니다.")
@@ -140,7 +144,9 @@ def judge_c2(c, i):
 
 def judge_c3(c, target, i):
     if c["verdict"] == "판정 불가":
-        return "판정 불가", ["전년 동월(M-13 → M-12)에 집행이 없거나 비중이 3% 미만이라 판정하지 않았습니다."], ""
+        why = ("M-1에 집행이 없어 올해 증감률을 구할 수 없습니다." if i["relative"] is None
+               else "전년 동월(M-13 → M-12)에 집행이 없거나 비중이 3% 미만입니다.")
+        return "판정 불가", [why], ""
     groups = [(f"전년 동월: {label(shift(target, -13))} 실집행 → {label(shift(target, -12))} 실집행",
                [("이 매체 집행", c["spend"], "#2f6fde"), ("총예산", c["spend"] - c["relative"], "#9aa3ad"),
                 ("이 매체 효율", c["eff"], "#2f6fde")]),
@@ -271,7 +277,7 @@ def month_notes(m):
     for i in m["media"]:
         if i["fixed"]:
             src = f" 늘어난 비중은 주로 {e(i['source'])}에서 나왔습니다." if i.get("source") else ""
-            notes.append(f"정액제 매체 {e(i['media'])}(판정 제외): {fmt_won(i['base_cost'])} → {fmt_won(i['proposed_cost'])}"
+            notes.append(f"정액제 매체 {e(i['media'])}(판정 불가): {fmt_won(i['base_cost'])} → {fmt_won(i['proposed_cost'])}"
                          f"({fmt_pct(i['change'])}), 비중 {fmt_share(i['share_base'])} → {fmt_share(i['share_proposed'])}.{src}")
     p = m["promotions"]
     if p is None:

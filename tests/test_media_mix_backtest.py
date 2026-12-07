@@ -399,11 +399,40 @@ def test_an_unexplained_medium_says_why_the_plan_moved_it():
 
 def test_particles_follow_the_last_sound_of_a_number():
     b = bt()
-    assert [b.josa(t, "을") for t in ("₩1,161,290", "₩257,282", "₩1,290,323", "₩5,000,000")] == [
-        "₩1,161,290을", "₩257,282를", "₩1,290,323을", "₩5,000,000을"]
-    # 으로: 받침 없음 · ㄹ 받침 뒤는 로
+    # ₩ 금액은 「원」으로 읽으므로 늘 받침 뒤 조사(을 · 은 · 으로)
+    assert [b.josa(t, "을") for t in ("₩1,161,290", "₩257,282", "₩1,002")] == ["₩1,161,290을", "₩257,282을", "₩1,002을"]
+    assert b.josa("₩103,729", "은") == "₩103,729은" and b.josa("₩1,001", "으로") == "₩1,001으로"
+    # 단위 없는 숫자는 마지막 숫자 소리: 받침 없음 · ㄹ 받침 뒤 으로는 로
     assert [b.josa(t, "으로") for t in ("5.43", "9.04", "5.97", "0.00")] == ["5.43으로", "9.04로", "5.97로", "0.00으로"]
-    assert b.josa("₩387,097", "은") == "₩387,097은" and b.josa("₩103,729", "은") == "₩103,729는"
+
+
+def test_review_edge_cases_in_reasons():
+    b = bt()
+    import report_html
+    # 효율 곡선이 이 매체(B) 하나뿐이면 순위를 말하지 않는다. 0 → 1M 구간 기울기 2.0
+    j = b.judge_month("2026-10", guide_plan(PROPOSAL), guide_data(), {"B": DOWN}, [])
+    rows = {i["media"]: i for i in j["media"]}
+    assert rows["B"]["plan_why"]["lines"][0].endswith("이 매체에 1원을 더 쓰면 성과가 2.00 늘습니다.")
+    # 총성과가 줄어드는 구간(DOWN의 1M → 2M에서 기울기 0, 아래 곡선은 음수)이면 「늘어」라고 쓰지 않는다.
+    # 평균 3 · 1 · 0.2: 하루 비용 × 평균 = 0 · 1M · 0.4M → 1M → 2M 구간 기울기 −0.6
+    falling = {"cost": [0, 1e6, 2e6], "mean": [3, 1, 0.2]}
+    data = guide_data()
+    data["B"]["2026-09"] = [45e6, 90e6]   # M-1 하루 평균 1.5M → 1M → 2M 구간
+    j = b.judge_month("2026-10", guide_plan({**PROPOSAL, "B": (50e6, 90e6)}), data, {**CURVES, "B": falling}, [])
+    why = next(i for i in j["media"] if i["media"] == "B")["plan_why"]["lines"][0]
+    assert "성과가 0.60 오히려 줄어," in why and "-0.60" not in why
+    # M-1에 쓰지 않은 D는 올해 증감률이 없어 기준 3이 판정 불가 — 전년 동월 집행이 없다고 쓰지 않는다
+    data = guide_data()
+    data["D"] = {"2025-09": [10e6, 20e6], "2025-10": [10e6, 20e6]}
+    page = report_html.render(BRAND, "광고비", "매출", [b.judge_month("2026-10", guide_plan(PROPOSAL), data, CURVES, [])], [])
+    d = page[page.index("<h3>D</h3>"):page.index("<h3>BRS</h3>")]
+    assert "M-1에 집행이 없어 올해 증감률을 구할 수 없습니다." in d and "전년 동월(M-13 → M-12)에 집행이 없거나" not in d
+    assert "정액제 매체 BRS(판정 불가)" in page
+    # 기준 1 그림의 보합 범위 밖이어도 M-3보다 높지 않으면 보합 — 그 까닭을 적는다. B 효율 2.0 · 0.5 · 1.5
+    data = guide_data()
+    data["B"].update({"2026-07": [30e6, 60e6], "2026-08": [30e6, 15e6], "2026-09": [30e6, 45e6]})
+    page = report_html.render(BRAND, "광고비", "매출", [b.judge_month("2026-10", guide_plan(PROPOSAL), data, CURVES, [])], [])
+    assert "M-1이 보합 범위 밖이지만 M-3(2.00)보다 높지 않아 보합입니다." in page
 
 
 def swing_data():

@@ -536,8 +536,10 @@ def _plan_why(item, gain, curve, base_days, days):
     rank = 1 + sum(v > mine for _, v in ranked)
     place = "가장 많습니다" if rank == 1 else "가장 적습니다" if rank == len(ranked) else f"{rank}번째입니다"
     where = f"M-1 하루 평균 {fmt_won(xb)}에서 이 매체에 1원을 더 쓰면" if xb else "M-1에 쓰지 않은 이 매체에 1원을 처음 쓰면"
+    moves = ("늘지 않" if fmt_eff(abs(mine)) == "0.00" else f"{fmt_eff(abs(mine))} {'늘' if mine > 0 else '오히려 줄'}")
+    effect = f"효율 곡선으로 보면 {where} 성과가 {moves}"
     text = [f"예산 증가에 대한 성과 효율이 가장 좋은 매체로 예산을 재분배합니다. "
-            f"효율 곡선으로 보면 {where} 성과가 {fmt_eff(mine)} 늘어, 효율 곡선이 있는 매체 {len(ranked)}개 중 {place}."]
+            + (f"{effect}어, 효율 곡선이 있는 매체 {len(ranked)}개 중 {place}." if len(ranked) > 1 else f"{effect}습니다.")]
     if after is not None and fmt_eff(after) != fmt_eff(mine):
         text.append(f"예산안대로 하루 평균 {josa(fmt_won(xp), '을')} 쓰면 이 값은 {josa(fmt_eff(after), '으로')} "
                     f"{'줄어듭니다' if after < mine else '늘어납니다'}.")
@@ -605,9 +607,12 @@ def fmt_eff(v):
 
 def josa(text, particle):
     """숫자(₩1,290,323 · 5.43)나 한글 뒤에 받침에 맞는 조사를 붙인다. particle: 을 · 은 · 으로.
-    숫자는 마지막 숫자를 읽는 소리로 본다(0은 영 · 십 · 백 · 천 · 만 모두 받침, 1 · 7 · 8은 ㄹ, 2 · 4 · 5 · 9는 받침 없음)."""
+    ₩ 금액은 「원」으로 읽으므로 받침 뒤 조사다. 그 밖의 숫자는 마지막 숫자를 읽는 소리로 본다
+    (0은 영 · 십 · 백 · 천 · 만 모두 받침, 1 · 7 · 8은 ㄹ, 2 · 4 · 5 · 9는 받침 없음)."""
     last = text[-1]
-    if last.isdigit():
+    if text.startswith("₩"):
+        kind = "final"
+    elif last.isdigit():
         kind = "vowel" if last in "2459" else "rieul" if last in "178" else "final"
     elif "가" <= last <= "힣":
         jong = (ord(last) - 0xAC00) % 28
