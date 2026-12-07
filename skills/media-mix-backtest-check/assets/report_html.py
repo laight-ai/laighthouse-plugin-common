@@ -140,12 +140,12 @@ def judge_c2(c, i):
 def judge_c3(c, target, i):
     if c["verdict"] == "판정 불가":
         return "판정 불가", ["작년 같은 시기에 집행이 없거나 비중이 3% 미만이라 판정하지 않았습니다."], ""
-    ly = f"{label(shift(target, -13))} → {label(shift(target, -12))}"
-    rows = [("작년 · 이 매체 집행", c["spend"], "#2f6fde"), ("작년 · 총예산", c["spend"] - c["relative"], "#9aa3ad"),
-            ("작년 · 이 매체 효율", c["eff"], "#2f6fde"),
-            ("예산안 · 이 매체", i["change"], "#2f6fde"), ("예산안 · 총예산", i["change"] - i["relative"], "#9aa3ad")]
-    return c["verdict"], [f"작년은 {ly}의 증감률입니다.", C3_NOTE[c["verdict"]](c)], change_bars([r for r in rows if r[1] is not None])
-
+    groups = [(f"작년: {label(shift(target, -13))} 실집행 → {label(shift(target, -12))} 실집행",
+               [("이 매체 집행", c["spend"], "#2f6fde"), ("총예산", c["spend"] - c["relative"], "#9aa3ad"),
+                ("이 매체 효율", c["eff"], "#2f6fde")]),
+              (f"올해: {label(shift(target, -1))} 실집행 → {label(target)} 예산안",
+               [("이 매체 예산", i["change"], "#2f6fde"), ("총예산", i["change"] - i["relative"], "#9aa3ad")])]
+    return c["verdict"], [C3_NOTE[c["verdict"]](c)], change_bars(groups)
 
 C3_NOTE = {"기준 벗어남": lambda c: ("작년 효율이 15% 이상 떨어졌는데 총예산 증감률보다 10%p 넘게 높게 잡았습니다." if c["eff"] < 0
                                  else "작년 효율이 15% 이상 올랐는데 총예산 증감률보다 10%p 넘게 낮게 잡았습니다."),
@@ -153,28 +153,31 @@ C3_NOTE = {"기준 벗어남": lambda c: ("작년 효율이 15% 이상 떨어졌
            "정상": lambda c: "작년 흐름과 크게 어긋나지 않습니다."}
 
 
-def change_bars(rows):
-    """증감률 막대(0을 가운데 두고 +는 오른쪽 · −는 왼쪽). rows: [(이름, 증감률, 색)]."""
-    lim = max([abs(v) for _, v, _ in rows] + [0.1]) * 1.15
+def change_bars(groups):
+    """증감률 막대(0을 가운데 두고 +는 오른쪽 · −는 왼쪽). groups: [(무엇과 무엇을 견준 증감률인지, [(이름, 증감률, 색)])]."""
+    lim = max([abs(v) for _, g in groups for _, v, _ in g if v is not None] + [0.1]) * 1.15
     lx, mid, half, h = 150, 290, 80, 22
 
     def w(v):
         return half * min(abs(v), lim) / lim
 
-    out = [f"<svg class='chart' viewBox='0 0 420 {len(rows) * h + 8}' role='img' aria-label='증감률 비교'>",
-           f"<line x1='{mid}' x2='{mid}' y1='0' y2='{len(rows) * h}' stroke='#c9ced6'/>"]
-    for k, (name, v, color) in enumerate(rows):
-        yy = k * h + 4
-        if k == 3:   # 작년 · 올해 사이 구분선
-            out.append(f"<line x1='0' x2='420' y1='{yy - 3}' y2='{yy - 3}' stroke='#eef0f3'/>")
-        x = mid if v >= 0 else mid - w(v)
-        out.append(f"<text x='{lx - 6}' y='{yy + 12}' font-size='11' fill='#3a4450' text-anchor='end'>{html.escape(name)}</text>"
-                   f"<rect x='{x:.1f}' y='{yy + 2}' width='{max(w(v), 1):.1f}' height='13' rx='2' fill='{color}'>"
-                   f"<title>{html.escape(name)} {fmt_pct(v)}</title></rect>"
-                   f"<text x='{(mid + w(v) + 4) if v >= 0 else (mid - w(v) - 4):.1f}' y='{yy + 12}' font-size='11' fill='#262c34'"
-                   f" text-anchor='{'start' if v >= 0 else 'end'}'>{fmt_pct(v)}</text>")
-    out.append("</svg>")
-    return "".join(out)
+    out, yy = [], 0
+    for title, g in groups:
+        out.append(f"<text x='0' y='{yy + 14}' font-size='11' font-weight='700' fill='#3a4450'>{html.escape(title)}</text>")
+        yy += 20
+        for name, v, color in g:
+            if v is None:
+                continue
+            x = mid if v >= 0 else mid - w(v)
+            out.append(f"<line x1='{mid}' x2='{mid}' y1='{yy}' y2='{yy + h}' stroke='#c9ced6'/>"
+                       f"<text x='{lx - 6}' y='{yy + 12}' font-size='11' fill='#3a4450' text-anchor='end'>{html.escape(name)}</text>"
+                       f"<rect x='{x:.1f}' y='{yy + 2}' width='{max(w(v), 1):.1f}' height='13' rx='2' fill='{color}'>"
+                       f"<title>{html.escape(title)} · {html.escape(name)} {fmt_pct(v)}</title></rect>"
+                       f"<text x='{(mid + w(v) + 4) if v >= 0 else (mid - w(v) - 4):.1f}' y='{yy + 12}' font-size='11' fill='#262c34'"
+                       f" text-anchor='{'start' if v >= 0 else 'end'}'>{fmt_pct(v)}</text>")
+            yy += h
+        yy += 8
+    return f"<svg class='chart' viewBox='0 0 420 {yy}' role='img' aria-label='증감률 비교'>" + "".join(out) + "</svg>"
 
 
 ZONE = {"정상": "#e3f4ec", "주의": "#fdeccc", "기준 벗어남": "#f9dada"}

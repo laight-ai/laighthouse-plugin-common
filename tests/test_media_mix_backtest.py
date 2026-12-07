@@ -223,8 +223,9 @@ def test_report_puts_fixed_media_last_and_marks_changes_with_arrows():
     assert ("<li>총예산 증감률과의 차이 20.0%p가 과거 최댓값 0.0%p를 넘었습니다.</li></ul>"
             f"<div class='reasons explained'><b>데이터로 설명됨</b> {sat}<div class='sub'>효율 곡선 그림은 앞 칸에 있습니다.</div></div>") in a
     assert a.count("aria-label='효율 곡선과 제안 하루 평균'") == 1
-    # 기준 3 막대: 작년 A 집행 · 총예산 · 효율 모두 0%, 예산안 A −20%, 총예산 0%
-    assert "<title>예산안 · 이 매체 -20.0%</title>" in a and "<title>작년 · 이 매체 효율 0.0%</title>" in a
+    # 기준 3 막대: 묶음마다 무엇과 무엇을 견준 증감률인지 적는다. 작년 A 집행 · 총예산 · 효율 모두 0%, 예산안 A −20%, 총예산 0%
+    assert "<title>올해: 2026년 9월 실집행 → 2026년 10월 예산안 · 이 매체 예산 -20.0%</title>" in a
+    assert ">작년: 2025년 9월 실집행 → 2025년 10월 실집행</text>" in a and "<title>작년: 2025년 9월 실집행 → 2025년 10월 실집행 · 이 매체 효율 0.0%</title>" in a
     assert "<li>이번 제안" not in page   # 증감률은 매체 머리의 숫자 표에 있다
     # 기준 1 그림: 2026-07 · 08 · 09 효율 2.00 · 2.00 · 2.60, 보합 범위는 평균 2.0의 ±10%(1.80 ~ 2.20)
     assert "<title>보합 범위: 1.80 ~ 2.20</title>" in a and "<title>2026년 9월 효율 2.60</title>" in a
