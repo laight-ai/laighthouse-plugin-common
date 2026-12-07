@@ -69,7 +69,7 @@ def judge_c1(c, base, r):
     if c["trend"] in ("개선", "악화") and verdict in TREND_NOTE:
         lines.append(TREND_NOTE[verdict][c["trend"]])
     if c["verdict"] == "참고":
-        lines.append(f"기준월 비중이 3% 미만이라 참고로만 봅니다(원래 판정 {c['raw']}).")
+        lines.append(f"M-1 비중이 3% 미만이라 참고로만 봅니다(원래 판정 {c['raw']}).")
     elif c["trend"] == "보합" and c["verdict"] == "정상":
         lines.append("보합이라 추세와 어긋날 방향이 없습니다. 예산 폭은 기준 2 · 3으로 봅니다.")
     elif c["verdict"] == "판정 불가":
@@ -114,16 +114,16 @@ def trend_chart(c, base):
 
 def judge_c2(c, r):
     if c.get("kind") == "new":
-        return "위험", ["기준월에 쓰지 않은 매체를 새로 켰습니다."], ""
+        return "위험", ["M-1에 쓰지 않은 매체를 새로 켰습니다."], ""
     if c.get("kind") == "off":
-        return "위험", ["기준월에 쓴 매체를 0원으로 껐습니다."], ""
+        return "위험", ["M-1에 쓴 매체를 0원으로 껐습니다."], ""
     if c["verdict"] == "판정 불가":
         why = f"과거 비교 달이 {c['months']}개뿐이라" if c["months"] < MIN_HISTORY else "상대 변화를 구할 수 없어"
         return "판정 불가", [f"{why} 판정하지 않았습니다."], ""
     lines = [f"이번 제안: 상대 변화 {fmt_pp(r)}(크기 {pp(abs(r))})",
              f"과거 {len(c['history'])}개월: 중앙값 {pp(c['median'])} · P90 {pp(c['p90'])} · 최댓값 {pp(c['max'])}"]
     if c.get("kind") == "small":
-        lines.append("기준월 비중 3% 미만이고 비중 변화가 ±1%p 이내라 위험 대신 주의로 둡니다.")
+        lines.append("M-1 비중 3% 미만이고 비중 변화가 ±1%p 이내라 위험 대신 주의로 둡니다.")
     return c["verdict"], lines, swing_chart(c, abs(r))
 
 
@@ -207,7 +207,7 @@ def month_notes(m):
     rl, s = m["realloc"], m["season"]
     notes = [f"재배분 비율 {fmt_share(rl['value'])}(과거 12개월 최댓값 {'–' if rl['past_max'] is None else fmt_share(rl['past_max'])}) "
              + tag("위험" if rl["risk"] else "정상" if rl["past_max"] is not None else "판정 불가"),
-             f"총합 효율 기준월 {fmt_eff(s['base_eff'])} → 모델 기대 {fmt_eff(s['model_eff'])}, 작년 같은 시기 효율 흐름 {fmt_pct(s['last_year'])}"
+             f"총합 효율 M-1 {fmt_eff(s['base_eff'])} → 모델 기대 {fmt_eff(s['model_eff'])}, 작년 같은 시기 효율 흐름 {fmt_pct(s['last_year'])}"
              + (" " + tag("주의") + " 시즌 하락을 반영하지 못했을 수 있습니다" if s["caution"] else "")]
     for i in m["media"]:
         if i["fixed"]:
@@ -219,7 +219,7 @@ def month_notes(m):
         notes.append("프로모션: 일정을 확인하지 못했습니다.")
     else:
         found = [f"{label(k)} {', '.join(v)}" for k, v in p.items() if v]
-        notes.append("자사 프로모션: " + (e(" · ".join(found)) if found else "작년 같은 시기와 기준월 · 대상 달 모두 없음"))
+        notes.append("자사 프로모션: " + (e(" · ".join(found)) if found else "작년 같은 시기와 M-1 · 대상 달 모두 없음"))
     if m["warnings"]:
         notes.append("모델 경고: " + e(" / ".join(m["warnings"])))
     return "<ul>" + "".join(f"<li>{n}</li>" for n in notes) + "</ul>"
@@ -292,7 +292,7 @@ def render(brand, cost_metric, outcome_metric, months, failed, analysis=None):
             f"<li>{e(label(m))}: {e(err or '사유 없음')}</li>" for m, err in failed) + "</ul></div>")
     for m in months:
         parts.append(f"<section class='card'><div class='card-head'><h2>{label(m['target_month'])} 예산안</h2>"
-                     f"<div class='sub'>기준월 {label(m['base_month'])} 실집행 {fmt_won(m['base_total'])} → 총예산 {fmt_won(m['budget'])}"
+                     f"<div class='sub'>M-1({label(m['base_month'])}) 실집행 {fmt_won(m['base_total'])} → 총예산 {fmt_won(m['budget'])}"
                      f"(총예산 증감 {fmt_pct(m['total_change'])})</div></div><div class='card-body'>"
                      f"{analysis_html(analysis[m['target_month']]) if (analysis or {}).get(m['target_month']) else ''}{month_notes(m)}</div>"
                      )

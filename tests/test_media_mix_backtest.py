@@ -45,7 +45,7 @@ BUDGET = {"2026-10": 37_690_909, "2026-09": 35_945_455}
 
 
 def plan(target, status="succeeded", backtest=True, number=0):
-    """get_media_mix_plan 응답. summary 행마다 current(기준 달 실적) · baseline(예산안 제안)이 {cost, outcome}으로 온다."""
+    """get_media_mix_plan 응답. summary 행마다 current(M-1 실적) · baseline(예산안 제안)이 {cost, outcome}으로 온다."""
     def row(media, cur, base):
         return {"media": media, "current": {"cost": cur[0], "outcome": cur[1]},
                 "baseline": {"cost": base[0], "outcome": base[1]}, "plan": {"cost": base[0], "outcome": base[1]}}
@@ -158,7 +158,7 @@ def test_report_asks_for_promotions_and_curves_then_writes_the_page(tmp_path):
 
 
 def guide_data(ly_a_outcome=100e6):
-    """2025-09 ~ 2026-10 월 실적(Net). 기준월 2026-09, 대상 달 2026-10. 매달 비용 합계는 100M.
+    """2025-09 ~ 2026-10 월 실적(Net). M-1 2026-09, 대상 달 2026-10. 매달 비용 합계는 100M.
     A: 50M, 효율 2.0 · 2.0 · 2.6(2026-07~09)으로 개선. B: 30M, 효율 3.0 · 2.5 · 2.0으로 악화.
     C: 15M, 효율 2.0 보합 — 작년 9월 → 10월 효율 2.0 → 3.0(+50%). BRS: 5M(정액제)."""
     data = {m: {} for m in ("A", "B", "C", "BRS")}
@@ -181,7 +181,7 @@ PROPOSAL = {"A": (40e6, 80e6), "B": (36e6, 90e6), "C": (12e6, 24e6), "BRS": (7e6
 # A · B의 평균 효율은 처음부터 내려간다(포화). C는 일 1M에서 정점인데 제안 일평균은 12M ÷ 31 = 387,097(포화 아님)
 DOWN = {"cost": [0, 1e6, 2e6], "mean": [3, 2, 1]}
 CURVES = {"A": DOWN, "B": DOWN, "C": {"cost": [0, 1e6, 2e6], "mean": [1, 2, 1.5]}}
-# 작년 10월(LY_M)에만 자사 프로모션 — 올해 기준월 · 대상 달에는 없다. 타사 프로모션은 보지 않는다
+# 작년 10월(LY_M)에만 자사 프로모션 — 올해 M-1 · 대상 달에는 없다. 타사 프로모션은 보지 않는다
 PROMOS = [{"title": "가을 세일", "start_date": "2025-10-05", "end_date": "2025-10-12", "promotion_type": "자사"},
           {"title": "경쟁사 세일", "start_date": "2026-09-01", "end_date": "2026-09-30", "promotion_type": "타사"}]
 
@@ -215,7 +215,7 @@ def test_report_puts_fixed_media_last_and_marks_changes_with_arrows():
     assert "<ul><li>추세: 개선</li><li>이번 제안: 상대 변화 -20.0%p</li><li>개선 중인데 상대 −5%p보다 더 줄였습니다.</li>" in a
     # 기준 1 그림: 2026-07 · 08 · 09 효율 2.00 · 2.00 · 2.60, 보합 범위는 평균 2.0의 ±10%(1.80 ~ 2.20)
     assert "<title>보합 범위: 1.80 ~ 2.20</title>" in a and "<title>2026년 9월 효율 2.60</title>" in a
-    # 기준월에 없던 D는 효율이 없어 그림 대신 값을 글로 적는다
+    # M-1에 없던 D는 효율이 없어 그림 대신 값을 글로 적는다
     d = page[page.index("<h3>D</h3>"):page.index("<h3>BRS</h3>")]
     assert "보합 범위" not in d and "<li>효율: 2026년 7월 – → 2026년 8월 – → 2026년 9월 –</li>" in d
     assert "<b>위험 이유</b>" in a and "위험 이유" not in page[page.index("<h3>BRS</h3>"):]
@@ -267,12 +267,12 @@ def test_guideline_verdicts_and_reasons():
     assert v["B"] == ("위험", "위험", "정상")
     # C: 보합이라 기준 1은 정상(방향을 따지지 않는다). 작년 효율 +50%인데 −20%p(−10%p 초과)라 기준 3 위험
     assert v["C"] == ("정상", "위험", "위험")
-    # D: 기준월에 없던 매체를 새로 켰다
+    # D: M-1에 없던 매체를 새로 켰다
     assert v["D"] == ("판정 불가", "위험", "판정 불가") and rows["D"]["c2"]["kind"] == "new"
     assert abs(rows["A"]["relative"] + 0.2) < 1e-9
 
     why = {m: [t for _, _, t in rows[m]["reasons"]] for m in "ABCD"}
-    # 40M ÷ 31일 = 1,290,323. 타사 프로모션은 기준월 프로모션으로 치지 않는다
+    # 40M ÷ 31일 = 1,290,323. 타사 프로모션은 M-1 프로모션으로 치지 않는다
     assert why["A"][0] == "효율이 개선 중인데 상대 -20.0%p — 참작: 포화 구간(효율 곡선의 평균 효율이 처음부터 내려가고, 제안 일평균은 ₩1,290,323)"
     assert rows["A"]["explained"]
     # B도 곡선은 포화지만 늘린 매체라 포화로 설명되지 않는다
@@ -280,18 +280,18 @@ def test_guideline_verdicts_and_reasons():
     assert "포화 아님(제안 일평균 ₩387,097, 평균 효율 정점 일 ₩1,000,000)" in why["C"][0]
     assert "참작: 프로모션 시기가 작년과 다름" in why["C"][1]
     assert not rows["C"]["explained"]   # 기준 3은 설명되지만 기준 2가 남는다
-    assert why["D"] == ["기준월에 없던 매체를 새로 켬 — 설명 불가"]
+    assert why["D"] == ["M-1에 없던 매체를 새로 켬 — 설명 불가"]
 
     # 정액제 BRS는 판정하지 않고, 늘어난 비중을 가장 많이 내준 매체(A 50% → 40%)를 적는다
     assert rows["BRS"]["fixed"] and "c1" not in rows["BRS"] and rows["BRS"]["source"] == "A"
     # 재배분: |40−50| + |36−30| + |12−15| + |7−5| + |5−0| = 26%p ÷ 2 = 13%. 과거 12개월은 0이라 위험
     assert abs(j["realloc"]["value"] - 0.13) < 1e-9 and j["realloc"]["risk"]
-    # 총합 효율: 기준월 270M ÷ 100M = 2.70, 모델 264M ÷ 100M = 2.64(내려감) — 시즌 주의가 아니다
+    # 총합 효율: M-1 270M ÷ 100M = 2.70, 모델 264M ÷ 100M = 2.64(내려감) — 시즌 주의가 아니다
     assert not j["season"]["caution"]
 
     t = b.tally([j])
     assert (t["rows"], t["risk"], t["explained"]) == (4, 4, 1)
-    assert [i["media"] for _, i in t["top2_unexplained"]] == ["B"]   # 기준월 상위 2개는 A(50M) · B(30M)
+    assert [i["media"] for _, i in t["top2_unexplained"]] == ["B"]   # M-1 상위 2개는 A(50M) · B(30M)
 
 
 def test_missing_curves_or_promotions_are_never_counted_as_explained():
@@ -304,16 +304,16 @@ def test_missing_curves_or_promotions_are_never_counted_as_explained():
 def test_model_efficiency_rising_against_a_seasonal_drop_is_a_caution():
     b = bt()
     # 작년 10월 A 성과 40M → 총합 효율 2025-09 270M ÷ 100M = 2.70 → 2025-10 225M ÷ 100M = 2.25(−16.7%).
-    # 모델 기대 효율 (110 + 90 + 24 + 60 + 10)M ÷ 100M = 2.94는 기준월 2.70보다 높다
+    # 모델 기대 효율 (110 + 90 + 24 + 60 + 10)M ÷ 100M = 2.94는 M-1 2.70보다 높다
     j = b.judge_month("2026-10", guide_plan({**PROPOSAL, "A": (40e6, 110e6)}), guide_data(ly_a_outcome=40e6), CURVES, [])
     assert j["season"]["caution"]
-    # 같은 시즌 하락이어도 모델 기대 효율(2.64)이 기준월(2.70)보다 낮으면 주의가 아니다
+    # 같은 시즌 하락이어도 모델 기대 효율(2.64)이 M-1(2.70)보다 낮으면 주의가 아니다
     assert not b.judge_month("2026-10", guide_plan(PROPOSAL), guide_data(ly_a_outcome=40e6), CURVES, [])["season"]["caution"]
 
 
 def test_improving_needs_the_base_month_above_three_months_ago():
     b = bt()
-    # B 효율 3.0 → 1.0 → 2.5: 기준월이 직전 2개월 평균(2.0)보다 25% 높지만 M-3(3.0)보다 낮다 — 개선이 아니라 보합
+    # B 효율 3.0 → 1.0 → 2.5: M-1이 직전 2개월 평균(2.0)보다 25% 높지만 M-3(3.0)보다 낮다 — 개선이 아니라 보합
     data = guide_data()
     data["B"].update({"2026-07": [30e6, 90e6], "2026-08": [30e6, 30e6], "2026-09": [30e6, 75e6]})
     rows = {i["media"]: i for i in b.judge_month("2026-10", guide_plan(PROPOSAL), data, CURVES, [])["media"]}
@@ -322,7 +322,7 @@ def test_improving_needs_the_base_month_above_three_months_ago():
 
 def swing_data():
     """X의 2025-10 → 2026-09 월간 증감(11개): ±5% 다섯 번, ±10% 세 번, +20%, −40%, +50%. 합계는 매달 100M이라 상대 변화 = 증감률.
-    절댓값 중앙값 10%, P90(정렬 11개의 9번째 · 0부터) 40%, 최댓값 50%. 기준월 X = 49,150,364.
+    절댓값 중앙값 10%, P90(정렬 11개의 9번째 · 0부터) 40%, 최댓값 50%. M-1 X = 49,150,364.
     Z: 2M(비중 2%) 고정, 효율 2.0 · 2.0 · 1.0(2026-07~09)으로 악화."""
     steps = [.05, -.05, .05, -.05, .05, .10, -.10, .10, .20, -.40, .50]
     x, data = 40e6, {"X": {}, "Y": {}, "Z": {}}
@@ -347,7 +347,7 @@ def test_swing_bands_follow_the_advertisers_own_history():
     # 15% 이내 정상 · P90(40%) 이하는 30%를 넘어도 주의 · P90을 넘으면 위험
     assert seen == {0.12: "정상", 0.35: "주의", 0.45: "위험"}
     assert abs(z["c2"]["p90"] - 0) < 1e-9 and z["c2"]["verdict"] == "주의" and z["c2"]["kind"] == "small"
-    # Z: 악화인데 +25%p라 원래 기준 1 위험이지만, 기준월 비중 2%라 참고로만 두고 위험 줄로 세지 않는다
+    # Z: 악화인데 +25%p라 원래 기준 1 위험이지만, M-1 비중 2%라 참고로만 두고 위험 줄로 세지 않는다
     assert (z["c1"]["verdict"], z["c1"]["raw"]) == ("참고", "위험") and not z["risk"]
 
 
@@ -552,11 +552,11 @@ def test_skipping_curves_keeps_the_ones_that_were_saved(tmp_path):
 
 def test_fixed_media_and_promotion_without_a_type():
     b = bt()
-    # 유형이 빈 프로모션은 자사로 본다 — 기준월(2026-09) 프로모션이라 A의 기준 1 개선은 일회성으로 참작한다
+    # 유형이 빈 프로모션은 자사로 본다 — M-1(2026-09) 프로모션이라 A의 기준 1 개선은 일회성으로 참작한다
     promos = b.own_promotions(json.dumps([{"title": "추석 세일", "start_date": "2026-09-10", "end_date": "2026-09-20"}]))
     plan = guide_plan({**PROPOSAL, "BRS": (4e6, 40e6), "D": (8e6, 10e6)})   # BRS 5M → 4M(비중 5% → 4%)
     rows = {i["media"]: i for i in b.judge_month("2026-10", plan, guide_data(), CURVES, promos)["media"]}
-    assert rows["A"]["reasons"][0][2] == "효율이 개선 중인데 상대 -20.0%p — 참작: 기준월 프로모션 「추석 세일」로 일회성 개선일 수 있음"
+    assert rows["A"]["reasons"][0][2] == "효율이 개선 중인데 상대 -20.0%p — 참작: M-1 프로모션 「추석 세일」로 일회성 개선일 수 있음"
     # 정액제 비중이 줄었으면 "늘어난 비중을 내준 매체"가 없다
     assert rows["BRS"]["source"] is None
     # 네이버 브랜드검색은 표기가 달라도 정액제다. 비슷한 이름은 아니다
@@ -569,7 +569,7 @@ def test_a_medium_turned_off_is_a_risk():
     rows = {i["media"]: i for i in b.judge_month("2026-10", guide_plan({**PROPOSAL, "C": (0, 0), "D": (17e6, 30e6)}),
                                                     guide_data(), CURVES, [])["media"]}
     assert rows["C"]["c2"] == {"verdict": "위험", "kind": "off"}
-    assert rows["C"]["reasons"][0][2] == "기준월에 쓴 매체를 0원으로 끔 — 설명 불가"
+    assert rows["C"]["reasons"][0][2] == "M-1에 쓴 매체를 0원으로 끔 — 설명 불가"
 
 
 def test_swing_reason_names_the_line_that_was_crossed():

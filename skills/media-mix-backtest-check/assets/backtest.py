@@ -1,10 +1,10 @@
 """미디어믹스 예산안 백테스트 타당성 점검 — prepare.py·build_report.py가 쓰는 본체.
 
-과거 대상 달마다 backtest 예산안(get_media_mix_plan의 `baseline`)을 기준월 실적과 견주어, 업무 지침 「미디어믹스 ML 결과
+과거 대상 달마다 backtest 예산안(get_media_mix_plan의 `baseline`)을 M-1 실적과 견주어, 업무 지침 「미디어믹스 ML 결과
 현업 타당성 검증」의 기준 1 · 2 · 3으로 매체별로 판정한다. `baseline` 은 잔여 예산을 채운 배분(계획 기본값)이다.
 
 - 기준 1 성과 추세와 예산 방향: 최근 3개월 효율 추세(개선 · 보합 · 악화)와 상대 변화(매체 증감률 − 총예산 증감률)
-- 기준 2 과거 변동폭: 상대 변화를 기준월 이전 12개월 월간 상대 변화의 중앙값 · P90 · 최댓값, 고정 기준 15% · 30%와 견준다
+- 기준 2 과거 변동폭: 상대 변화를 M-1 이전 12개월 월간 상대 변화의 중앙값 · P90 · 최댓값, 고정 기준 15% · 30%와 견준다
 - 기준 3 작년 동기 흐름: 작년 같은 시기(전월 → 당월)의 집행 · 효율 흐름과 올해 제안 흐름
 위험마다 포화(get_media_mix_reward_curves) · 프로모션(list_promotions)으로 설명되는지 적는다. 정액제 매체는 판정에서 뺀다.
 대상 달의 실제 실적은 총예산과 참고용 「예측 vs 실제」 표에만 쓴다.
@@ -29,7 +29,7 @@ else:
     raise SystemExit("saved_responses.py를 찾을 수 없다 (shared/assets)")
 import saved_responses as sr  # noqa: E402
 
-TREND = 0.10         # 기준 1: 기준월 효율이 직전 2개월 평균보다 이만큼 높으면 개선 · 낮으면 악화
+TREND = 0.10         # 기준 1: M-1 효율이 직전 2개월 평균보다 이만큼 높으면 개선 · 낮으면 악화
 DIR = 0.05           # 기준 1: 상대 변화가 이보다 크면 추세와 어긋난 방향
 NORMAL = 0.15        # 기준 2: 이 안이면 정상
 LIMIT = 0.30         # 기준 2: 고정 기준
@@ -37,7 +37,7 @@ MIN_HISTORY = 3      # 기준 2: 과거 월간 상대 변화가 이보다 적으
 LY_EFF = 0.15        # 기준 3: 작년 효율 흐름 · 총합 효율 시즌 주의
 LY_MOVE = 0.10       # 기준 3: 상대 증감
 LY_GAP = 0.20        # 기준 3: 작년 집행 흐름과의 차이
-SMALL = 0.03         # 기준월(기준 3은 작년 전월) 비중이 이보다 작은 매체는 소액
+SMALL = 0.03         # M-1(기준 3은 작년 전월) 비중이 이보다 작은 매체는 소액
 SMALL_SHIFT = 0.01   # 기준 2: 소액 매체 비중 변화가 이 안이면 주의까지만
 FIXED_RE = re.compile(r"(?<![a-z])brs(?![a-z])")   # 정액제 매체(네이버 브랜드검색). 계획의 fixed_media도 정액제로 본다
 MAX_SPAN_DAYS = 730  # get_ad_performance month grain 상한
@@ -215,7 +215,7 @@ def p90(values):
 
 
 def summary_rows(plan):
-    """{매체: {"baseline": {cost, outcome}}} — 예산안 제안. 기준월 실적은 광고 성과 응답(History)에서 읽는다."""
+    """{매체: {"baseline": {cost, outcome}}} — 예산안 제안. M-1 실적은 광고 성과 응답(History)에서 읽는다."""
     rows = {}
     for r in plan.get("summary") or []:
         b = r.get("baseline") or {}
@@ -377,7 +377,7 @@ def _trend(h, base, m, r, small):
 
 
 def _swing(h, base, m, cb, pr, r, small, share_shift):
-    """기준 2: 상대 변화를 기준월 이전 12개월(MoM 11개)의 상대 변화 절댓값 분포와 견준다."""
+    """기준 2: 상대 변화를 M-1 이전 12개월(MoM 11개)의 상대 변화 절댓값 분포와 견준다."""
     if not cb:
         return {"verdict": "위험", "kind": "new"}
     if not pr:
@@ -429,9 +429,9 @@ def _reasons(item, base, target, curve, promos, have_curves, days):
         if key == "c1":
             what = f"효율이 {c['trend']} 중인데 상대 {fmt_pp(r)}"
         elif c.get("kind") == "new":
-            what, cut = "기준월에 없던 매체를 새로 켬", False
+            what, cut = "M-1에 없던 매체를 새로 켬", False
         elif c.get("kind") == "off":
-            what, cut = "기준월에 쓴 매체를 0원으로 끔", False
+            what, cut = "M-1에 쓴 매체를 0원으로 끔", False
         elif key == "c2":
             line = max(c["p90"], LIMIT)
             what = (f"상대 {fmt_pp(r)}가 과거 최댓값 {fmt_share(c['max'])}p를 넘음" if abs(r) > c["max"] and abs(r) <= line
@@ -440,7 +440,7 @@ def _reasons(item, base, target, curve, promos, have_curves, days):
             what = f"작년 같은 시기 효율 {fmt_pct(c['eff'])}인데 상대 {fmt_pp(r)}"
         why = None
         if key == "c1" and c["trend"] == "개선" and promos_in(promos, base):
-            why = f"기준월 프로모션 「{promos_in(promos, base)[0]}」로 일회성 개선일 수 있음"
+            why = f"M-1 프로모션 「{promos_in(promos, base)[0]}」로 일회성 개선일 수 있음"
         if key == "c3" and promos is not None:
             ly = (bool(promos_in(promos, shift(target, -13))), bool(promos_in(promos, shift(target, -12))))
             if ly != (bool(promos_in(promos, base)), bool(promos_in(promos, target))):
