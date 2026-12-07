@@ -17,7 +17,6 @@ table{width:100%;border-collapse:collapse}th{font-size:12px;color:#4f5a66;backgr
 td{border-bottom:1px solid #eef0f3;padding:7px 10px;vertical-align:top}.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 .tag{display:inline-block;padding:0 6px;border-radius:4px;font-size:12px;font-weight:600;white-space:nowrap}
 .ok{background:#eef9f4;color:#245c4a}.warn{background:#fff4e0;color:#8a5a00}.flag{background:#fdecec;color:#a12f2f}.na{background:#f1f2f4;color:#5b6570}
-.top{display:inline-block;margin-left:4px;padding:0 4px;border:1px solid #c9ced6;border-radius:4px;font-size:11px;color:#4f5a66}
 .medium{border-top:1px solid #e6e8ec;padding:16px 20px}.medium.fixed{background:#fafbfc}
 .m-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-bottom:8px}.m-head h3{margin:0;font-size:15px}
 .nums{width:auto;margin-bottom:10px}.nums td,.nums th{padding:4px 24px 4px 0;border:0;background:none;text-align:left}
@@ -312,7 +311,7 @@ def criteria(cost_metric, outcome_metric):
 def medium_html(i, m):
     """매체 하나의 섹션: 증감 숫자 한 줄, 기준 1 · 2 · 3 판정과 근거(기준 1 · 2는 그림). 기준 벗어남이면 그 칸에 설명되는지 적는다."""
     e = html.escape
-    head = f"<div class='m-head'><h3>{e(i['media'])}</h3>" + ("<span class='top'>상위 2</span>" if i["top2"] else "") + "</div>"
+    head = f"<div class='m-head'><h3>{e(i['media'])}</h3></div>"
     diff = i["proposed_cost"] - i["base_cost"]
     amount = ("+" if diff > 0 else "-" if diff < 0 else "") + fmt_won(abs(diff))
     nums = ("<div class='wrap'><table class='nums'><thead><tr><th class='num'>예산안 제안</th><th class='num'>M-1 대비 변화</th>"

@@ -204,7 +204,7 @@ def test_report_puts_fixed_media_last_and_marks_changes_with_arrows():
     assert "<span class='down'>▼₩10,000,000</span> (<span class='down'>▼20.0%</span>)" in page
     assert "<span class='up'>▲₩2,000,000</span> (<span class='up'>▲40.0%</span>)" in page
     # 매체 이름 줄에는 판정 뱃지를 두지 않는다. 정액제는 판정 불가
-    assert "<div class='m-head'><h3>A</h3><span class='top'>상위 2</span></div>" in page
+    assert "<div class='m-head'><h3>A</h3></div>" in page and "상위 2" not in page
     assert '<span class="tag na">판정 불가</span> 정액제 매체라' in page[page.index("<h3>BRS</h3>"):]
     # 비중 변화: A 50.0% → 40.0%(▼10.0%p), BRS 5.0% → 7.0%(▲2.0%p)
     assert "50.0% → 40.0% (<span class='down'>▼10.0%p</span>)" in page and "<th class='num'>비중 변화</th>" in page
