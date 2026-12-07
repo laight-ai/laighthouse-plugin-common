@@ -6,7 +6,7 @@
 - 기준 1 성과 추세와 예산 방향: 최근 3개월 효율 추세(개선 · 보합 · 악화)와 상대 변화(매체 증감률 − 총예산 증감률)
 - 기준 2 과거 변동폭: 상대 변화를 M-1 이전 12개월 월간 상대 변화의 중앙값 · P90 · 최댓값, 고정 기준 15% · 30%와 견준다
 - 기준 3 작년 동기 흐름: 작년 같은 시기(전월 → 당월)의 집행 · 효율 흐름과 올해 제안 흐름
-근거 필요 판정마다 포화(get_media_mix_reward_curves) · 프로모션(list_promotions)으로 설명되는지 적는다. 정액제 매체는 판정에서 뺀다.
+기준 벗어남 판정마다 포화(get_media_mix_reward_curves) · 프로모션(list_promotions)으로 설명되는지 적는다. 정액제 매체는 판정에서 뺀다.
 대상 달의 실제 실적은 총예산과 참고용 「예측 vs 실제」 표에만 쓴다.
 
 월 실적은 get_ad_performance(time_grain month, group_by media, metrics 생략) 응답을 Net 비용으로 바꿔 쓴다.
@@ -319,7 +319,7 @@ def judge_month(target, plan, data, curves, promos):
         item["c1"] = _trend(h, base, m, r, small)
         item["c2"] = _swing(h, base, m, cb, pr, r, small, share_p[m] - item["share_base"])
         item["c3"] = _season(h, target, m, r)
-        item["reasons"] = _reasons(item, base, target, (curves or {}).get(m), promos, curves is not None, days)
+        item["reasons"], item["explain"] = _reasons(item, base, target, (curves or {}).get(m), promos, curves is not None, days)
         item["risk"] = bool(item["reasons"])
         item["explained"] = item["risk"] and all(ok for _, ok, _ in item["reasons"])
         items.append(item)
@@ -366,12 +366,12 @@ def _trend(h, base, m, r, small):
         res["trend"] = "보합"
     if r is None:
         res["verdict"] = "판정 불가"
-    elif res["trend"] == "보합":   # 지침: 보합은 기준 2 · 3으로만 본다 — 기준 1로는 주의 · 근거 필요를 내지 않는다
+    elif res["trend"] == "보합":   # 지침: 보합은 기준 2 · 3으로만 본다 — 기준 1로는 주의 · 기준 벗어남을 내지 않는다
         res["verdict"] = "정상"
     else:
         against = r < -DIR if res["trend"] == "개선" else r > DIR
-        res["verdict"] = "근거 필요" if against else "주의" if abs(r) <= DIR else "정상"
-    if small and res["verdict"] in ("근거 필요", "주의", "정상"):
+        res["verdict"] = "기준 벗어남" if against else "주의" if abs(r) <= DIR else "정상"
+    if small and res["verdict"] in ("기준 벗어남", "주의", "정상"):
         res.update(verdict="참고", raw=res["verdict"])
     return res
 
@@ -379,9 +379,9 @@ def _trend(h, base, m, r, small):
 def _swing(h, base, m, cb, pr, r, small, share_shift):
     """기준 2: 상대 변화를 M-1 이전 12개월(MoM 11개)의 상대 변화 절댓값 분포와 견준다."""
     if not cb:
-        return {"verdict": "근거 필요", "kind": "new"}
+        return {"verdict": "기준 벗어남", "kind": "new"}
     if not pr:
-        return {"verdict": "근거 필요", "kind": "off"}
+        return {"verdict": "기준 벗어남", "kind": "off"}
     history = []   # (달, 그 달의 전월 대비 상대 변화 절댓값)
     for k in range(11):
         t1 = shift(base, -k)
@@ -393,9 +393,9 @@ def _swing(h, base, m, cb, pr, r, small, share_shift):
     s = sorted(v for _, v in history)
     med, hi, top = statistics.median(s), p90(s), s[-1]
     a = abs(r)
-    verdict = "정상" if a <= med or a <= NORMAL else "근거 필요" if a > max(hi, LIMIT) or a > top else "주의"
+    verdict = "정상" if a <= med or a <= NORMAL else "기준 벗어남" if a > max(hi, LIMIT) or a > top else "주의"
     res = {"verdict": verdict, "median": med, "p90": hi, "max": top, "history": history[::-1]}
-    if small and verdict == "근거 필요" and abs(share_shift) <= SMALL_SHIFT:
+    if small and verdict == "기준 벗어남" and abs(share_shift) <= SMALL_SHIFT:
         res.update(verdict="주의", kind="small")
     return res
 
@@ -409,7 +409,7 @@ def _season(h, target, m, r):
     rel = spend - ratio(h.total(ly), h.total(ly1))
     eff = ratio(h.eff(ly, m), h.eff(ly1, m))
     if eff is not None and ((eff <= -LY_EFF and r > LY_MOVE) or (eff >= LY_EFF and r < -LY_MOVE)):
-        verdict = "근거 필요"
+        verdict = "기준 벗어남"
     elif rel * r < 0 and abs(rel - r) > LY_GAP:   # 방향이 반대(어느 쪽이든 0이면 방향이 없다)
         verdict = "주의"
     else:
@@ -438,13 +438,14 @@ def _moved(g, tc):
 
 
 def _reasons(item, base, target, curve, promos, have_curves, days):
-    """근거 필요 판정마다 (기준, 데이터로 설명되는가, 이유 문장). 참작하는 이유는 지침대로 포화와 프로모션(일회성)뿐이다."""
-    out = []
+    """기준 벗어남 판정마다 (기준, 데이터로 설명되는가, 이유 문장)의 목록과, 기준별 (설명되는가, 설명 · 확인한 것만 적은 문장).
+    참작하는 이유는 지침대로 포화와 프로모션(일회성)뿐이다."""
+    out, explain = [], {}
     r, g = item["relative"], item["change"]
     tc = None if r is None or g is None else g - r
     for key in ("c1", "c2", "c3"):
         c = item[key]
-        if c["verdict"] != "근거 필요":
+        if c["verdict"] != "기준 벗어남":
             continue
         cut = r is not None and r < 0
         if key == "c1":
@@ -494,7 +495,8 @@ def _reasons(item, base, target, curve, promos, have_curves, days):
             notes.append("프로모션 일정을 확인하지 못했습니다.")
         tail = why if why else " ".join(notes + ["데이터(포화 · 프로모션)로는 설명되지 않습니다."])
         out.append((key, why is not None, f"{what} {tail}"))
-    return out
+        explain[key] = (why is not None, why or " ".join(notes))
+    return out, explain
 
 
 def _peak(curve):
@@ -512,7 +514,7 @@ def _peak(curve):
 
 
 def tally(months):
-    """판정 줄(정액제 뺀 매체 × 달)과 근거 필요 줄 집계."""
+    """판정 줄(정액제 뺀 매체 × 달)과 기준 벗어남 줄 집계."""
     rows = [(m, i) for m in months for i in m["media"] if not i["fixed"]]
     risk = [(m, i) for m, i in rows if i["risk"]]
     unexplained = [(m, i) for m, i in risk if not i["explained"]]

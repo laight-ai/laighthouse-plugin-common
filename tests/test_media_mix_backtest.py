@@ -211,15 +211,22 @@ def test_report_puts_fixed_media_last_and_marks_changes_with_arrows():
     assert "5.0% → 7.0% (<span class='up'>▲2.0%p</span>)" in page
     a = page[page.index("<h3>A</h3>"):page.index("<h3>B</h3>")]
     # A의 기준 1: 효율 2.0 · 2.0 · 2.6으로 개선인데 −20%p — 판정 이유가 그 섹션 안에 적힌다
-    assert "기준 1 · 효율 추세와 예산 방향 <span class=\"tag flag\">근거 필요</span>" in a
-    assert "<ul><li>추세: 개선</li><li>이번 제안: 이 매체 -20.0% · 총예산 0.0% → 차이 -20.0%p</li><li>개선 중인데 총예산 증감률보다 5%p 넘게 낮게 잡았습니다.</li>" in a
+    assert "기준 1 · 효율 추세와 예산 방향 <span class=\"tag flag\">기준 벗어남</span>" in a
+    sat = "효율 곡선을 보면 이 매체는 예산을 늘릴수록 평균 효율이 처음부터 떨어집니다. 제안한 하루 평균 ₩1,290,323도 포화 구간이라 줄인 것이 설명됩니다."
+    # 기준 칸 안에서 판정 이유와, 포화 · 프로모션으로 설명되는지를 함께 적는다
+    assert ("<ul><li>추세: 개선</li><li>개선 중인데 총예산 증감률보다 5%p 넘게 낮게 잡았습니다.</li></ul>"
+            f"<div class='reasons explained'><b>데이터로 설명됨</b> {sat}</div>") in a
+    # 기준 2: 과거 11개월 차이가 모두 0이라 20.0%p는 과거 최댓값을 넘는다(기준선 30%p보다는 작다)
+    assert ("<li>총예산 증감률과의 차이 20.0%p가 과거 최댓값 0.0%p를 넘었습니다.</li></ul>"
+            f"<div class='reasons explained'><b>데이터로 설명됨</b> {sat}</div>") in a
+    assert "<li>이번 제안" not in page   # 증감률은 매체 머리의 숫자 표에 있다
     # 기준 1 그림: 2026-07 · 08 · 09 효율 2.00 · 2.00 · 2.60, 보합 범위는 평균 2.0의 ±10%(1.80 ~ 2.20)
     assert "<title>보합 범위: 1.80 ~ 2.20</title>" in a and "<title>2026년 9월 효율 2.60</title>" in a
     # M-1에 없던 D는 효율이 없어 그림 대신 값을 글로 적는다
     d = page[page.index("<h3>D</h3>"):page.index("<h3>BRS</h3>")]
     assert "보합 범위" not in d and "<li>효율: 2026년 7월 – → 2026년 8월 – → 2026년 9월 –</li>" in d
-    # A의 근거 필요(기준 1 · 2)는 모두 포화로 설명된다. 정액제 BRS에는 이유 카드가 없다
-    assert "<b>근거 필요 · 데이터로 설명됨</b>" in a and "근거 필요 ·" not in page[page.index("<h3>BRS</h3>"):]
+    # 기준 칸과 따로 떨어진 이유 카드는 없다
+    assert "class='reasons" not in page[page.index("<h3>BRS</h3>"):] and "기준 벗어남 ·" not in page
     assert "상대 -" not in a and "참작:" not in a   # 이유는 상대 변화 대신 두 증감률을 문장으로 적는다
 
 
@@ -236,9 +243,9 @@ def test_swing_chart_bands_match_the_verdict_lines():
     page = report_html.render(BRAND, "광고비", "매출", [j], [])
     sec = page[page.index("<h3>X</h3>"):]
     sec = sec[:sec.index("class='medium")]
-    # 중앙값 10% · P90 40% · 최댓값 50%: 정상은 max(중앙값, 15%)까지, 근거 필요는 min(max(P90, 30%), 최댓값)부터
+    # 중앙값 10% · P90 40% · 최댓값 50%: 정상은 max(중앙값, 15%)까지, 기준 벗어남은 min(max(P90, 30%), 최댓값)부터
     assert "<title>정상: 0.0%p ~ 15.0%p</title>" in sec and "<title>주의: 15.0%p ~ 40.0%p</title>" in sec
-    assert "<title>근거 필요: 40.0%p 초과</title>" in sec   # 근거 필요에는 상한이 없다
+    assert "<title>기준 벗어남: 40.0%p 초과</title>" in sec   # 기준 벗어남에는 상한이 없다
     assert "이번 제안 35.0%p" in sec and "중앙값 10.0%p" in sec and "최댓값 50.0%p</text>" in sec
     c2 = sec[sec.index("기준 2 · 과거 변동폭"):sec.index("기준 3 · 작년 같은 시기 흐름")]
     assert c2.count("<circle") == 11 and "범위 밖" not in sec   # 과거 값마다 점 하나
@@ -263,14 +270,14 @@ def test_guideline_verdicts_and_reasons():
     j = b.judge_month("2026-10", guide_plan(PROPOSAL), guide_data(), CURVES, b.own_promotions(json.dumps(PROMOS)))
     rows = {i["media"]: i for i in j["media"]}
     v = {m: tuple(rows[m][k]["verdict"] for k in ("c1", "c2", "c3")) for m in "ABCD"}
-    # A: 개선인데 −20%p → 기준 1 근거 필요. 과거 12개월 상대 변화가 모두 0(최댓값 0)이라 0.2는 기준 2 근거 필요. 작년 흐름은 같은 방향(0)
-    assert v["A"] == ("근거 필요", "근거 필요", "정상")
-    # B: 악화인데 +20%p → 근거 필요 · 근거 필요. 작년 상대 변화가 0이라 방향이 없어 기준 3은 정상
-    assert v["B"] == ("근거 필요", "근거 필요", "정상")
-    # C: 보합이라 기준 1은 정상(방향을 따지지 않는다). 작년 효율 +50%인데 −20%p(−10%p 초과)라 기준 3 근거 필요
-    assert v["C"] == ("정상", "근거 필요", "근거 필요")
+    # A: 개선인데 −20%p → 기준 1 기준 벗어남. 과거 12개월 상대 변화가 모두 0(최댓값 0)이라 0.2는 기준 2 기준 벗어남. 작년 흐름은 같은 방향(0)
+    assert v["A"] == ("기준 벗어남", "기준 벗어남", "정상")
+    # B: 악화인데 +20%p → 기준 벗어남 · 기준 벗어남. 작년 상대 변화가 0이라 방향이 없어 기준 3은 정상
+    assert v["B"] == ("기준 벗어남", "기준 벗어남", "정상")
+    # C: 보합이라 기준 1은 정상(방향을 따지지 않는다). 작년 효율 +50%인데 −20%p(−10%p 초과)라 기준 3 기준 벗어남
+    assert v["C"] == ("정상", "기준 벗어남", "기준 벗어남")
     # D: M-1에 없던 매체를 새로 켰다
-    assert v["D"] == ("판정 불가", "근거 필요", "판정 불가") and rows["D"]["c2"]["kind"] == "new"
+    assert v["D"] == ("판정 불가", "기준 벗어남", "판정 불가") and rows["D"]["c2"]["kind"] == "new"
     assert abs(rows["A"]["relative"] + 0.2) < 1e-9
 
     why = {m: [t for _, _, t in rows[m]["reasons"]] for m in "ABCD"}
@@ -286,7 +293,7 @@ def test_guideline_verdicts_and_reasons():
 
     # 정액제 BRS는 판정하지 않고, 늘어난 비중을 가장 많이 내준 매체(A 50% → 40%)를 적는다
     assert rows["BRS"]["fixed"] and "c1" not in rows["BRS"] and rows["BRS"]["source"] == "A"
-    # 재배분: |40−50| + |36−30| + |12−15| + |7−5| + |5−0| = 26%p ÷ 2 = 13%. 과거 12개월은 0이라 근거 필요
+    # 재배분: |40−50| + |36−30| + |12−15| + |7−5| + |5−0| = 26%p ÷ 2 = 13%. 과거 12개월은 0이라 기준 벗어남
     assert abs(j["realloc"]["value"] - 0.13) < 1e-9 and j["realloc"]["risk"]
     # 총합 효율: M-1 270M ÷ 100M = 2.70, 모델 264M ÷ 100M = 2.64(내려감) — 시즌 주의가 아니다
     assert not j["season"]["caution"]
@@ -346,11 +353,11 @@ def test_swing_bands_follow_the_advertisers_own_history():
         seen[r] = rows["X"]["c2"]["verdict"]
         if r == 0.12:
             z = rows["Z"]
-    # 15% 이내 정상 · P90(40%) 이하는 30%를 넘어도 주의 · P90을 넘으면 근거 필요
-    assert seen == {0.12: "정상", 0.35: "주의", 0.45: "근거 필요"}
+    # 15% 이내 정상 · P90(40%) 이하는 30%를 넘어도 주의 · P90을 넘으면 기준 벗어남
+    assert seen == {0.12: "정상", 0.35: "주의", 0.45: "기준 벗어남"}
     assert abs(z["c2"]["p90"] - 0) < 1e-9 and z["c2"]["verdict"] == "주의" and z["c2"]["kind"] == "small"
-    # Z: 악화인데 +25%p라 원래 기준 1 근거 필요지만, M-1 비중 2%라 참고로만 두고 근거 필요 줄로 세지 않는다
-    assert (z["c1"]["verdict"], z["c1"]["raw"]) == ("참고", "근거 필요") and not z["risk"]
+    # Z: 악화인데 +25%p라 원래 기준 1 기준 벗어남이지만, M-1 비중 2%라 참고로만 두고 기준 벗어남 줄로 세지 않는다
+    assert (z["c1"]["verdict"], z["c1"]["raw"]) == ("참고", "기준 벗어남") and not z["risk"]
 
 
 def test_p90_takes_the_rounded_position():
@@ -512,7 +519,7 @@ def test_a_change_that_rounds_to_zero_has_no_minus_sign():
 
 def test_last_year_flat_is_not_the_opposite_direction():
     b = bt()
-    # 작년 C 집행 · 합계 모두 그대로(상대 0) — 올해 +21%p는 "방향이 반대"가 아니다. 작년 효율 흐름은 0이라 근거 필요도 아니다
+    # 작년 C 집행 · 합계 모두 그대로(상대 0) — 올해 +21%p는 "방향이 반대"가 아니다. 작년 효율 흐름은 0이라 기준 벗어남도 아니다
     data = guide_data()
     data["C"]["2025-10"] = [15e6, 30e6]
     prop = {**PROPOSAL, "C": (18.15e6, 36e6), "D": (1.85e6, 4e6)}   # C 15M → 18.15M = +21%
@@ -548,7 +555,7 @@ def test_skipping_curves_keeps_the_ones_that_were_saved(tmp_path):
     extras(tmp, 4, "p-2026-10")
     out = run(tmp, "build_report.py", "--months", "2026-09,2026-10", "--no-curves", "--out", os.path.join(tmp, "r.html"))
     reasons = {(r["target_month"], r["media"]): " ".join(r["reasons"]) for r in out["facts"]["risks"]}
-    # 검색은 두 달 모두 줄여서 근거 필요다. 받은 곡선({})에는 매체가 없고, 받지 못한 달은 받지 못했다고 적는다
+    # 검색은 두 달 모두 줄여서 기준 벗어남이다. 받은 곡선({})에는 매체가 없고, 받지 못한 달은 받지 못했다고 적는다
     assert "효율 곡선이 없어 포화인지 확인하지 못했습니다." in reasons[("2026-10", "검색")]
     assert "효율 곡선을 받지 못해 포화인지 확인하지 못했습니다." in reasons[("2026-09", "검색")]
 
@@ -571,7 +578,7 @@ def test_a_medium_turned_off_is_a_risk():
     b = bt()
     rows = {i["media"]: i for i in b.judge_month("2026-10", guide_plan({**PROPOSAL, "C": (0, 0), "D": (17e6, 30e6)}),
                                                     guide_data(), CURVES, [])["media"]}
-    assert rows["C"]["c2"] == {"verdict": "근거 필요", "kind": "off"}
+    assert rows["C"]["c2"] == {"verdict": "기준 벗어남", "kind": "off"}
     assert rows["C"]["reasons"][0][2] == "M-1에 ₩15,000,000을 쓴 매체를 0원으로 껐습니다. 데이터(포화 · 프로모션)로는 설명되지 않습니다."
 
 
