@@ -543,7 +543,7 @@ def _plan_why(item, gain, curve, base_days, days):
                     f"{'줄어듭니다' if after < mine else '늘어납니다'}.")
     c1 = item["c1"]
     if c1["verdict"] == "기준 벗어남" and not item["explain"]["c1"][0]:
-        text.append(f"다만 효율 곡선은 M-1부터 M-4까지와 작년 같은 달의 하루 실적을 함께 배우고 오래된 날을 조금 덜 믿을 뿐이라, "
+        text.append(f"다만 효율 곡선은 M-1~M-4와 작년 같은 달의 하루 실적 데이터를 학습합니다. 최근 데이터일수록 가중치를 높이지만 그 차이가 크지 않아, "
                     f"최근 3개월 동안 효율이 {'나빠진' if c1['trend'] == '악화' else '좋아진'} 흐름은 약하게만 반영됩니다.")
     return {"text": " ".join(text), "lines": text, "bars": ranked, "base_daily": xb, "proposed_daily": xp, "after": after}
 
