@@ -142,14 +142,14 @@ def test_report_asks_for_promotions_and_curves_then_writes_the_page(tmp_path):
     # facts.media: 분석 글에 쓸 매체별 요약(판정 줄 3개, 정액제 없음)
     assert len(out["facts"]["media"]) == 3 and all({"c1", "c2", "c3", "share", "relative"} <= set(x) for x in out["facts"]["media"])
 
-    # 분석 글: 그 달 표 위에, 글자는 이스케이프하고 '- ' 줄은 목록으로
+    # 분석 글: 그 달 매체별 섹션 위에, 글자는 이스케이프하고 '- ' 줄은 목록으로
     note = os.path.join(tmp, "analysis.json")
     with open(note, "w", encoding="utf-8") as f:
         json.dump({"2026-10": "검색을 <b>크게</b> 줄였습니다.\n\n- 쿠팡은 늘었습니다\n- 메타는 그대로입니다"}, f, ensure_ascii=False)
     page = open(run(tmp, "build_report.py", "--months", "2026-10", "--out", os.path.join(tmp, "r.html"), "--analysis", note)["out"],
                 encoding="utf-8").read()
     assert "<p>검색을 &lt;b&gt;크게&lt;/b&gt; 줄였습니다.</p><ul><li>쿠팡은 늘었습니다</li><li>메타는 그대로입니다</li></ul>" in page
-    assert page.index("class='analysis'") < page.index("<table>", page.index("2026년 10월 예산안"))
+    assert page.index("class='analysis'") < page.index("class='medium'", page.index("2026년 10월 예산안"))
     with open(note, "w", encoding="utf-8") as f:
         json.dump({"2026-10": 3}, f)
     assert "모양이어야 한다" in run(tmp, "build_report.py", "--months", "2026-10", "--analysis", note, code=2)
@@ -195,14 +195,53 @@ def test_report_puts_fixed_media_last_and_marks_changes_with_arrows():
     import report_html
     j = b.judge_month("2026-10", guide_plan(PROPOSAL), guide_data(), CURVES, [])
     page = report_html.render(BRAND, "광고비", "매출", [j], [])
-    names = [r.split("<td>", 1)[1].split("<", 1)[0] for r in page[page.index("<tbody>"):page.index("</tbody>")].split("<tr")[1:]]
-    assert names[-1] == "BRS" and "BRS" not in names[:-1]   # 정액제는 맨 아래
+    # 매체마다 섹션이 따로 있고, 정액제는 맨 아래
+    names = [x.split("</h3>", 1)[0] for x in page.split("<div class='m-head'><h3>")[1:]]
+    assert sorted(names) == ["A", "B", "BRS", "C", "D"] and names[-1] == "BRS"
     # A: 50M → 40M(−20.0%), 총예산 100M 그대로라 상대 −20.0%p. BRS: 5M → 7M(+40.0%)
     assert "<span class='down'>▼20.0%</span></td><td class='num'><span class='down'>▼20.0%p</span>" in page
     assert "<span class='up'>▲40.0%</span>" in page
     # 비중 변화: A 50.0% → 40.0%(▼10.0%p), BRS 5.0% → 7.0%(▲2.0%p)
-    assert "50.0% → 40.0%<div><span class='down'>▼10.0%p</span></div>" in page and "<th class='num'>비중 변화</th>" in page
-    assert "5.0% → 7.0%<div><span class='up'>▲2.0%p</span></div>" in page
+    assert "50.0% → 40.0% (<span class='down'>▼10.0%p</span>)" in page and "<th class='num'>비중 변화</th>" in page
+    assert "5.0% → 7.0% (<span class='up'>▲2.0%p</span>)" in page
+    a = page[page.index("<h3>A</h3>"):page.index("<h3>B</h3>")]
+    # A의 기준 1: 효율 2.0 · 2.0 · 2.6으로 개선인데 −20%p — 판정 이유가 그 섹션 안에 적힌다
+    assert "기준 1 · 효율 추세와 예산 방향 <span class=\"tag flag\">위험</span>" in a
+    assert "<li>추세: 개선</li><li>이번 제안: 상대 변화 -20.0%p</li><li>개선 중인데 상대 −5%p보다 더 줄였습니다.</li>" in a
+    assert "<b>위험 이유</b>" in a and "위험 이유" not in page[page.index("<h3>BRS</h3>"):]
+
+
+def test_swing_chart_bands_match_the_verdict_lines():
+    b = bt()
+    import report_html
+    data, x = swing_data()
+    prop = {"X": (x * 1.35, 0), "Y": (100e6 - x * 1.35 - 2.5e6, 0), "Z": (2.5e6, 0)}
+    j = b.judge_month("2026-10", guide_plan(prop), data, {}, [])
+    c2 = next(i for i in j["media"] if i["media"] == "X")["c2"]
+    # 과거 값은 달 순서대로 11개(2025-11 ~ 2026-09의 전월 대비 증감 절댓값)
+    assert [m for m, _ in c2["history"]] == months("2025-11", 11)
+    assert [round(v, 9) for _, v in c2["history"]] == [.05, .05, .05, .05, .05, .10, .10, .10, .20, .40, .50]
+    page = report_html.render(BRAND, "광고비", "매출", [j], [])
+    sec = page[page.index("<h3>X</h3>"):]
+    sec = sec[:sec.index("class='medium")]
+    # 중앙값 10% · P90 40% · 최댓값 50%: 정상은 max(중앙값, 15%)까지, 위험은 min(max(P90, 30%), 최댓값)부터
+    assert "<title>정상: 0.0%p ~ 15.0%p</title>" in sec and "<title>주의: 15.0%p ~ 40.0%p</title>" in sec
+    assert "이번 제안 35.0%p" in sec and "중앙값 10.0%p" in sec and "최댓값 50.0%p</text>" in sec
+    assert sec.count("<circle") == 11 and "범위 밖" not in sec
+
+
+def test_a_far_away_maximum_is_drawn_outside_the_axis():
+    b = bt()
+    import report_html
+    data, x = swing_data()
+    data["X"]["2026-09"] = [data["X"]["2026-09"][0] * 10, 0]   # 마지막 달 10배(+900%) — 다른 값과 동떨어진 최댓값
+    data["Y"]["2026-09"] = [98e6 - data["X"]["2026-09"][0], 0]
+    xb = data["X"]["2026-09"][0]
+    prop = {"X": (xb * 1.2, 0), "Y": (100e6 - xb * 1.2 - 2.5e6, 0), "Z": (2.5e6, 0)}
+    j = b.judge_month("2026-10", guide_plan(prop), data, {}, [])
+    page = report_html.render(BRAND, "광고비", "매출", [j], [])
+    sec = page[page.index("<h3>X</h3>"):]
+    assert "(범위 밖 →)" in sec[:sec.index("class='medium")]
 
 
 def test_guideline_verdicts_and_reasons():

@@ -1,7 +1,7 @@
 """백테스트 판정 결과(backtest.judge_month) → HTML 보고서."""
 import html
 
-from backtest import CRIT, MIN_HISTORY, fmt_eff, fmt_pct, fmt_pp, fmt_share, fmt_won, label, won
+from backtest import CRIT, LIMIT, MIN_HISTORY, NORMAL, fmt_eff, fmt_pct, fmt_pp, fmt_share, fmt_won, label, shift, won
 
 
 CSS = """body{margin:0;background:#f5f6f8;color:#262c34;font:14px/1.55 'Pretendard Variable',Pretendard,-apple-system,'Apple SD Gothic Neo','Malgun Gothic',sans-serif}
@@ -18,7 +18,15 @@ td{border-bottom:1px solid #eef0f3;padding:7px 10px;vertical-align:top}.num{text
 .tag{display:inline-block;padding:0 6px;border-radius:4px;font-size:12px;font-weight:600;white-space:nowrap}
 .ok{background:#eef9f4;color:#245c4a}.warn{background:#fff4e0;color:#8a5a00}.flag{background:#fdecec;color:#a12f2f}.na{background:#f1f2f4;color:#5b6570}
 .top{display:inline-block;margin-left:4px;padding:0 4px;border:1px solid #c9ced6;border-radius:4px;font-size:11px;color:#4f5a66}
-tr.fixed td{background:#fafbfc;color:#5b6570}tr.total td{font-weight:700;background:#fafbfc}details{padding:0 20px 14px}summary{cursor:pointer;padding:10px 0;font-weight:600}"""
+.medium{border-top:1px solid #e6e8ec;padding:16px 20px}.medium.fixed{background:#fafbfc}
+.m-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-bottom:8px}.m-head h3{margin:0;font-size:15px}.m-head .v{font-size:12px;color:#4f5a66}
+.nums{width:auto;margin-bottom:10px}.nums td,.nums th{padding:4px 24px 4px 0;border:0;background:none;text-align:left}
+.judge{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px}.judge>div{background:#fafbfc;border:1px solid #eef0f3;border-radius:10px;padding:10px 14px}
+.judge h4{margin:0 0 6px;font-size:13px;display:flex;gap:6px;align-items:center}.judge ul{margin:0;padding-left:18px;font-size:13px;color:#3a4450}
+.chart{display:block;width:100%;max-width:420px;height:auto;margin:4px 0 2px}.legend{font-size:11px;color:#5b6570;display:flex;flex-wrap:wrap;gap:4px 12px;margin-bottom:6px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+.reasons{margin-top:10px;border-radius:10px;padding:8px 14px;font-size:13px;background:#fdecec;border:1px solid #f6c9c9}.reasons.explained{background:#eef9f4;border-color:#c7e8d9}
+.reasons div{margin:2px 0}tr.total td{font-weight:700;background:#fafbfc}details{padding:0 20px 14px}summary{cursor:pointer;padding:10px 0;font-weight:600}"""
 
 TAG = {"정상": "ok", "주의": "warn", "위험": "flag"}
 
@@ -41,33 +49,109 @@ def period(months):
     return first if first == last else f"{first} ~ {last}"
 
 
-def cell_c1(c):
-    effs = " → ".join(fmt_eff(e) for e in c["effs"])
-    head = f"{c['trend'] or '추세 불명'} ({effs})"
+def pp(v):
+    """상대 변화 절댓값 같은 %p 값(부호 없음)."""
+    return fmt_share(v) + "p"
+
+
+TREND_NOTE = {"위험": {"개선": "개선 중인데 상대 −5%p보다 더 줄였습니다.", "악화": "악화 중인데 상대 +5%p보다 더 늘렸습니다."},
+              "주의": {"개선": "개선 중인데 상대 변화가 ±5%p 이내입니다.", "악화": "악화 중인데 상대 변화가 ±5%p 이내입니다."},
+              "정상": {"개선": "개선 중인 매체를 상대 +5%p보다 더 늘렸습니다.", "악화": "악화 중인 매체를 상대 −5%p보다 더 줄였습니다."}}
+
+
+def judge_c1(c, base, r):
+    effs = " → ".join(f"{label(shift(base, -k))} {fmt_eff(e)}" for k, e in zip((2, 1, 0), c["effs"]))
+    lines = [f"효율: {effs}", f"추세: {c['trend'] or '구할 수 없음'}"]
+    if r is not None and c["trend"] in ("개선", "악화"):
+        lines.append(f"이번 제안: 상대 변화 {fmt_pp(r)}")
+    verdict = c.get("raw", c["verdict"])
+    if c["trend"] in ("개선", "악화") and verdict in TREND_NOTE:
+        lines.append(TREND_NOTE[verdict][c["trend"]])
     if c["verdict"] == "참고":
-        return "참고", f"{head} · 기준월 비중 3% 미만, 원래 판정 {c['raw']}"
-    if c["verdict"] == "해당 없음":
-        return "해당 없음", f"{head} · 기준 2·3으로 봄"
-    return c["verdict"], head
+        lines.append(f"기준월 비중이 3% 미만이라 참고로만 봅니다(원래 판정 {c['raw']}).")
+    elif c["verdict"] == "해당 없음":
+        lines.append("보합이라 기준 1로는 판정하지 않고 기준 2 · 3으로 봅니다.")
+    elif c["verdict"] == "비교 불가":
+        lines.append("효율을 구할 수 없는 달이 있어 판정하지 않았습니다.")
+    return c["verdict"], lines, ""
 
 
-def cell_c2(c):
+def judge_c2(c, r):
     if c.get("kind") == "new":
-        return "위험", "새로 켬"
+        return "위험", ["기준월에 쓰지 않은 매체를 새로 켰습니다."], ""
     if c.get("kind") == "off":
-        return "위험", "0원으로 끔"
+        return "위험", ["기준월에 쓴 매체를 0원으로 껐습니다."], ""
     if c["verdict"] == "비교 불가":
-        return "비교 불가", f"과거 비교 달 {c['months']}개" if c["months"] < MIN_HISTORY else "기준월 실집행 없음"
-    note = f"중앙 {fmt_pct(c['median'], False)} · P90 {fmt_pct(c['p90'], False)} · 최대 {fmt_pct(c['max'], False)}"
+        why = f"과거 비교 달이 {c['months']}개뿐이라" if c["months"] < MIN_HISTORY else "상대 변화를 구할 수 없어"
+        return "비교 불가", [f"{why} 판정하지 않았습니다."], ""
+    lines = [f"이번 제안: 상대 변화 {fmt_pp(r)}(크기 {pp(abs(r))})",
+             f"과거 {len(c['history'])}개월: 중앙값 {pp(c['median'])} · P90 {pp(c['p90'])} · 최댓값 {pp(c['max'])}"]
     if c.get("kind") == "small":
-        note += " · 소액 매체라 주의까지만"
-    return c["verdict"], note
+        lines.append("기준월 비중 3% 미만이고 비중 변화가 ±1%p 이내라 위험 대신 주의로 둡니다.")
+    return c["verdict"], lines, swing_chart(c, abs(r))
 
 
-def cell_c3(c):
+def judge_c3(c, target, r):
     if c["verdict"] == "비교 불가":
-        return "비교 불가", "작년 집행이 없거나 비중 3% 미만"
-    return c["verdict"], f"집행 {fmt_pct(c['spend'])} · 효율 {fmt_pct(c['eff'])} · 상대 {fmt_pp(c['relative'])}"
+        return "비교 불가", ["작년 같은 시기에 집행이 없거나 비중이 3% 미만이라 판정하지 않았습니다."], ""
+    ly = f"{label(shift(target, -13))} → {label(shift(target, -12))}"
+    return c["verdict"], [f"작년 {ly}: 집행 {fmt_pct(c['spend'])}(상대 {fmt_pp(c['relative'])}) · 효율 {fmt_pct(c['eff'])}",
+                          f"이번 제안: 상대 변화 {fmt_pp(r)}"], ""
+
+
+ZONE = {"정상": "#e3f4ec", "주의": "#fdeccc", "위험": "#f9dada"}
+
+
+def swing_chart(c, a):
+    """기준 2 띠 그림: 정상 · 주의 · 위험 구간 위에 과거 월간 상대 변화(회색 점)와 이번 제안(검은 삼각형)을 찍고,
+    중앙값 · P90 · 최댓값은 눈금이 겹쳐도 읽히도록 이름표를 세 줄에 나눠 단다."""
+    med, hi, top = c["median"], c["p90"], c["max"]
+    normal = max(med, NORMAL)
+    risk = max(normal, min(max(hi, LIMIT), top))   # 판정식과 같다: 정상이 아니고 이 값을 넘으면 위험
+    span = max(a, hi, LIMIT)
+    if top <= 2 * span:   # 최댓값이 동떨어지게 크면 축에 넣지 않고 오른쪽 끝에 「범위 밖」으로 둔다
+        span = top if top > span else span
+    xmax = -(-span * 1.15 * 10 // 1) / 10   # 10%p 단위로 올림
+    w, x0, x1 = 420, 10, 410
+
+    def x(v):
+        return x0 + (x1 - x0) * min(v, xmax) / xmax
+
+    out = [f"<svg class='chart' viewBox='0 0 {w} 118' role='img' aria-label='과거 변동폭과 이번 제안'>"]
+    for lo, hi_, word in ((0, normal, "정상"), (normal, risk, "주의"), (risk, xmax, "위험")):
+        if hi_ > lo:
+            out.append(f"<rect x='{x(lo):.1f}' y='46' width='{x(hi_) - x(lo):.1f}' height='26' fill='{ZONE[word]}'>"
+                       f"<title>{word}: {pp(lo)} ~ {pp(hi_)}</title></rect>")
+    for v in (NORMAL, LIMIT):
+        out.append(f"<line x1='{x(v):.1f}' x2='{x(v):.1f}' y1='46' y2='72' stroke='#9aa3ad' stroke-dasharray='3 3'/>")
+    for row, (v, name) in enumerate(((med, "중앙값"), (hi, "P90"), (top, "최댓값"))):
+        ty = 12 + row * 12
+        anchor = "start" if x(v) < 40 else "end" if x(v) > w - 40 else "middle"
+        out.append(f"<line x1='{x(v):.1f}' x2='{x(v):.1f}' y1='{ty + 2}' y2='72' stroke='#4f5a66' stroke-width='1'/>"
+                   f"<text x='{x(v):.1f}' y='{ty}' font-size='10' fill='#3a4450' text-anchor='{anchor}'>{name} {pp(v)}"
+                   f"{'(범위 밖 →)' if v > xmax else ''}</text>")
+    lanes, last = (59, 52, 66), {}
+    for month, v in sorted(c["history"], key=lambda t: t[1]):
+        cx = x(v)
+        y = next((ly for ly in lanes if cx - last.get(ly, -99) >= 7), lanes[0])
+        last[y] = cx
+        out.append(f"<circle cx='{cx:.1f}' cy='{y}' r='4' fill='#6b7683' stroke='#fff' stroke-width='1.5'>"
+                   f"<title>{label(shift(month, -1))} → {label(month)}: {pp(v)}</title></circle>")
+    px = x(a)
+    anchor = "start" if px < 60 else "end" if px > w - 60 else "middle"
+    out.append(f"<line x1='{px:.1f}' x2='{px:.1f}' y1='44' y2='74' stroke='#262c34' stroke-width='2'/>"
+               f"<path d='M{px:.1f} 75 l-6 9 h12 z' fill='#262c34'><title>이번 제안: {pp(a)}</title></path>"
+               f"<text x='{px:.1f}' y='96' font-size='11' font-weight='700' fill='#262c34' text-anchor='{anchor}'>이번 제안 {pp(a)}</text>")
+    shown = []
+    for v in (0, NORMAL, LIMIT, xmax):
+        if all(abs(x(v) - s_) >= 40 for s_ in shown):
+            shown.append(x(v))
+            anchor = "start" if v == 0 else "end" if v == xmax else "middle"
+            out.append(f"<text x='{x(v):.1f}' y='112' font-size='10' fill='#6b7683' text-anchor='{anchor}'>{round(v * 100)}%</text>")
+    out.append("</svg><div class='legend'>"
+               + "".join(f"<span><i style='background:{ZONE[k]}'></i>{k}</span>" for k in ZONE)
+               + "<span>● 과거 월간 상대 변화(크기)</span><span>▲ 이번 제안</span><span>점선 15% · 30% 고정 기준</span></div>")
+    return "".join(out)
 
 
 def analysis_html(text):
@@ -135,6 +219,38 @@ def criteria(cost_metric, outcome_metric):
             + "</div></div></section>")
 
 
+def medium_html(i, m):
+    """매체 하나의 섹션: 증감 숫자 한 줄, 기준 1 · 2 · 3 판정과 근거(기준 2는 그림), 위험 이유."""
+    e = html.escape
+    fixed = i["fixed"]
+    name = f"<h3>{e(i['media'])}</h3>" + ("<span class='top'>상위 2</span>" if i["top2"] else "")
+    if fixed:
+        badges = tag("판정 제외")
+    else:
+        badges = "".join(f"<span class='v'>{CRIT[k]} {tag(i[k]['verdict'])}</span>" for k in ("c1", "c2", "c3"))
+    nums = ("<table class='nums'><thead><tr><th class='num'>M-1 실집행</th><th class='num'>예산안 제안</th><th class='num'>증감률</th>"
+            "<th class='num'>상대 변화</th><th class='num'>비중 변화</th></tr></thead><tbody><tr>"
+            f"<td class='num'>{fmt_won(i['base_cost'])}</td><td class='num'>{fmt_won(i['proposed_cost'])}</td>"
+            f"<td class='num'>{signed(fmt_pct(i['change']))}</td><td class='num'>{signed(fmt_pp(i['relative']))}</td>"
+            f"<td class='num'>{fmt_share(i['share_base'])} → {fmt_share(i['share_proposed'])} "
+            f"({signed(fmt_pp(i['share_proposed'] - i['share_base']))})</td></tr></tbody></table>")
+    head = f"<div class='m-head'>{name}{badges}</div>"
+    if fixed:
+        return (f"<div class='medium fixed'>{head}{nums}"
+                "<div class='sub'>정액제 매체라 판정에서 빼고 증감만 보입니다.</div></div>")
+    blocks = (("c1", "기준 1 · 효율 추세와 예산 방향", judge_c1(i["c1"], m["base_month"], i["relative"])),
+              ("c2", "기준 2 · 과거 변동폭", judge_c2(i["c2"], i["relative"])),
+              ("c3", "기준 3 · 작년 같은 시기 흐름", judge_c3(i["c3"], m["target_month"], i["relative"])))
+    judge = "".join(f"<div><h4>{title} {tag(word)}</h4>{chart}<ul>" + "".join(f"<li>{e(x)}</li>" for x in lines) + "</ul></div>"
+                    for _, title, (word, lines, chart) in blocks)
+    reasons = ""
+    if i["reasons"]:
+        cls = "reasons explained" if i["explained"] else "reasons"
+        reasons = (f"<div class='{cls}'><b>위험 이유</b>"
+                   + "".join(f"<div>{CRIT[k]}: {e(text)}</div>" for k, _, text in i["reasons"]) + "</div>")
+    return f"<div class='medium'>{head}{nums}<div class='judge'>{judge}</div>{reasons}</div>"
+
+
 def render(brand, cost_metric, outcome_metric, months, failed, analysis=None):
     e = html.escape
     title = f"{e(brand)} 예산안 백테스트 타당성 점검({period(months)})"
@@ -153,25 +269,10 @@ def render(brand, cost_metric, outcome_metric, months, failed, analysis=None):
                      f"<div class='sub'>기준월 {label(m['base_month'])} 실집행 {fmt_won(m['base_total'])} → 총예산 {fmt_won(m['budget'])}"
                      f"(총예산 증감 {fmt_pct(m['total_change'])})</div></div><div class='card-body'>"
                      f"{analysis_html(analysis[m['target_month']]) if (analysis or {}).get(m['target_month']) else ''}{month_notes(m)}</div>"
-                     "<div class='wrap'><table><thead><tr>"
-                     f"<th>매체</th><th class='num'>M-1 실집행</th><th class='num'>예산안 제안</th><th class='num'>증감률</th><th class='num'>상대 변화</th>"
-                     "<th class='num'>비중 변화</th><th>기준 1 효율 추세(M-3 → M-1)</th><th>기준 2 과거 변동폭(상대)</th>"
-                     "<th>기준 3 작년 흐름</th><th>비고</th></tr></thead><tbody>")
+                     )
         for i in sorted(m["media"], key=lambda i: i["fixed"]):   # 정액제 매체는 맨 아래
-            name = e(i["media"]) + ("<span class='top'>상위 2</span>" if i["top2"] else "")
-            nums = (f"<td class='num'>{fmt_won(i['base_cost'])}</td><td class='num'>{fmt_won(i['proposed_cost'])}</td>"
-                    f"<td class='num'>{signed(fmt_pct(i['change']))}</td><td class='num'>{signed(fmt_pp(i['relative']))}</td>"
-                    f"<td class='num'>{fmt_share(i['share_base'])} → {fmt_share(i['share_proposed'])}"
-                    f"<div>{signed(fmt_pp(i['share_proposed'] - i['share_base']))}</div></td>")
-            if i["fixed"]:
-                parts.append(f"<tr class='fixed'><td>{name}</td>{nums}<td colspan='4'>{tag('판정 제외')}"
-                             "<div class='sub'>정액제 매체 — 판정에서 빼고 증감만 보입니다</div></td></tr>")
-                continue
-            cells = "".join(f"<td>{tag(w)}<div class='sub'>{e(n)}</div></td>" for w, n in
-                            (cell_c1(i["c1"]), cell_c2(i["c2"]), cell_c3(i["c3"])))
-            why = "".join(f"<div>{CRIT[k]}: {e(text)}</div>" for k, _, text in i["reasons"])
-            parts.append(f"<tr><td>{name}</td>{nums}{cells}<td>{why}</td></tr>")
-        parts.append("</tbody></table></div><details><summary>참고: 예측 vs 실제</summary>"
+            parts.append(medium_html(i, m))
+        parts.append("<details><summary>참고: 예측 vs 실제</summary>"
                      "<div class='sub'>실제 집행 배분이 제안과 달라 uplift 검증이 아닙니다. 예측이 실제 흐름과 크게 어긋나는지만 참고로 봅니다.</div>"
                      f"<div class='wrap'><table><thead><tr><th>매체</th><th class='num'>제안 {e(cost_metric)}</th><th class='num'>실제 {e(cost_metric)}</th>"
                      f"<th class='num'>예측 {e(outcome_metric)}</th><th class='num'>실제 {e(outcome_metric)}</th>"

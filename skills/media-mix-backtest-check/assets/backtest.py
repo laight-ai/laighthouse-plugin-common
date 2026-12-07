@@ -382,19 +382,19 @@ def _swing(h, base, m, cb, pr, r, small, share_shift):
         return {"verdict": "위험", "kind": "new"}
     if not pr:
         return {"verdict": "위험", "kind": "off"}
-    moms = []
+    history = []   # (달, 그 달의 전월 대비 상대 변화 절댓값)
     for k in range(11):
         t1 = shift(base, -k)
         t0 = shift(t1, -1)
         if h.cost(t0, m) and h.total(t0):
-            moms.append(abs(ratio(h.cost(t1, m), h.cost(t0, m)) - ratio(h.total(t1), h.total(t0))))
-    if len(moms) < MIN_HISTORY or r is None:
-        return {"verdict": "비교 불가", "months": len(moms)}
-    s = sorted(moms)
+            history.append((t1, abs(ratio(h.cost(t1, m), h.cost(t0, m)) - ratio(h.total(t1), h.total(t0)))))
+    if len(history) < MIN_HISTORY or r is None:
+        return {"verdict": "비교 불가", "months": len(history)}
+    s = sorted(v for _, v in history)
     med, hi, top = statistics.median(s), p90(s), s[-1]
     a = abs(r)
     verdict = "정상" if a <= med or a <= NORMAL else "위험" if a > max(hi, LIMIT) or a > top else "주의"
-    res = {"verdict": verdict, "median": med, "p90": hi, "max": top}
+    res = {"verdict": verdict, "median": med, "p90": hi, "max": top, "history": history[::-1]}
     if small and verdict == "위험" and abs(share_shift) <= SMALL_SHIFT:
         res.update(verdict="주의", kind="small")
     return res
