@@ -1,7 +1,7 @@
 """백테스트 판정 결과(backtest.judge_month) → HTML 보고서."""
 import html
 
-from backtest import CRIT, LIMIT, MIN_HISTORY, NORMAL, fmt_eff, fmt_pct, fmt_pp, fmt_share, fmt_won, label, shift, won
+from backtest import CRIT, LIMIT, MIN_HISTORY, NORMAL, TREND, fmt_eff, fmt_pct, fmt_pp, fmt_share, fmt_won, label, shift, won
 
 
 CSS = """body{margin:0;background:#f5f6f8;color:#262c34;font:14px/1.55 'Pretendard Variable',Pretendard,-apple-system,'Apple SD Gothic Neo','Malgun Gothic',sans-serif}
@@ -19,7 +19,7 @@ td{border-bottom:1px solid #eef0f3;padding:7px 10px;vertical-align:top}.num{text
 .ok{background:#eef9f4;color:#245c4a}.warn{background:#fff4e0;color:#8a5a00}.flag{background:#fdecec;color:#a12f2f}.na{background:#f1f2f4;color:#5b6570}
 .top{display:inline-block;margin-left:4px;padding:0 4px;border:1px solid #c9ced6;border-radius:4px;font-size:11px;color:#4f5a66}
 .medium{border-top:1px solid #e6e8ec;padding:16px 20px}.medium.fixed{background:#fafbfc}
-.m-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-bottom:8px}.m-head h3{margin:0;font-size:15px}.m-head .v{font-size:12px;color:#4f5a66}
+.m-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-bottom:8px}.m-head h3{margin:0;font-size:15px}
 .nums{width:auto;margin-bottom:10px}.nums td,.nums th{padding:4px 24px 4px 0;border:0;background:none;text-align:left}
 .judge{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:12px}.judge>div{background:#fafbfc;border:1px solid #eef0f3;border-radius:10px;padding:10px 14px}
 .judge h4{margin:0 0 6px;font-size:13px;display:flex;gap:6px;align-items:center}.judge ul{margin:0;padding-left:18px;font-size:13px;color:#3a4450}
@@ -60,8 +60,9 @@ TREND_NOTE = {"위험": {"개선": "개선 중인데 상대 −5%p보다 더 줄
 
 
 def judge_c1(c, base, r):
+    chart = trend_chart(c, base)
     effs = " → ".join(f"{label(shift(base, -k))} {fmt_eff(e)}" for k, e in zip((2, 1, 0), c["effs"]))
-    lines = [f"효율: {effs}", f"추세: {c['trend'] or '구할 수 없음'}"]
+    lines = ([] if chart else [f"효율: {effs}"]) + [f"추세: {c['trend'] or '구할 수 없음'}"]   # 그림이 있으면 효율 값은 그림에 적힌다
     if r is not None and c["trend"] in ("개선", "악화"):
         lines.append(f"이번 제안: 상대 변화 {fmt_pp(r)}")
     verdict = c.get("raw", c["verdict"])
@@ -71,9 +72,44 @@ def judge_c1(c, base, r):
         lines.append(f"기준월 비중이 3% 미만이라 참고로만 봅니다(원래 판정 {c['raw']}).")
     elif c["verdict"] == "해당 없음":
         lines.append("보합이라 기준 1로는 판정하지 않고 기준 2 · 3으로 봅니다.")
-    elif c["verdict"] == "비교 불가":
+    elif c["verdict"] == "판정 불가":
         lines.append("효율을 구할 수 없는 달이 있어 판정하지 않았습니다.")
-    return c["verdict"], lines, ""
+    return c["verdict"], lines, chart
+
+
+def trend_chart(c, base):
+    """기준 1 선 그림: M-3 · M-2 · M-1 효율과, 보합으로 보는 범위(M-3 · M-2 평균 ±10%)."""
+    pts = [(shift(base, -k), e) for k, e in zip((2, 1, 0), c["effs"])]
+    vals = [e for _, e in pts if e is not None]
+    if len(vals) < 2:
+        return ""
+    e0, e1 = c["effs"][0], c["effs"][1]
+    band = None if e0 is None or e1 is None else ((e0 + e1) / 2 * (1 - TREND), (e0 + e1) / 2 * (1 + TREND))
+    ymax = max(vals + ([band[1]] if band else [])) * 1.2 or 1
+    xs, top, base_y = (70, 210, 350), 20, 100
+
+    def y(v):
+        return base_y - (base_y - top) * v / ymax
+
+    out = [f"<svg class='chart' viewBox='0 0 420 128' role='img' aria-label='최근 3개월 효율'>"]
+    if band:
+        out.append(f"<rect x='20' y='{y(band[1]):.1f}' width='380' height='{y(band[0]) - y(band[1]):.1f}' fill='#eceff3'>"
+                   f"<title>보합 범위: {fmt_eff(band[0])} ~ {fmt_eff(band[1])}</title></rect>")
+    out.append(f"<line x1='20' x2='400' y1='{base_y}' y2='{base_y}' stroke='#c9ced6'/>")
+    line = [(x, y(e)) for x, (_, e) in zip(xs, pts) if e is not None]
+    out.append("<polyline fill='none' stroke='#2f6fde' stroke-width='2' points='"
+               + " ".join(f"{px},{py:.1f}" for px, py in line) + "'/>")
+    for x, (month, e) in zip(xs, pts):
+        out.append(f"<text x='{x}' y='120' font-size='11' fill='#6b7683' text-anchor='middle'>{label(month)}</text>")
+        if e is None:
+            out.append(f"<text x='{x}' y='{base_y - 6}' font-size='11' fill='#6b7683' text-anchor='middle'>없음</text>")
+            continue
+        out.append(f"<circle cx='{x}' cy='{y(e):.1f}' r='4.5' fill='#2f6fde' stroke='#fff' stroke-width='2'>"
+                   f"<title>{label(month)} 효율 {fmt_eff(e)}</title></circle>"
+                   f"<text x='{x}' y='{y(e) - 9:.1f}' font-size='11' font-weight='700' fill='#262c34' text-anchor='middle'>{fmt_eff(e)}</text>")
+    out.append("</svg><div class='legend'><span>● 월 효율</span>"
+               + ("<span><i style='background:#eceff3'></i>보합 범위(M-3 · M-2 평균 ±10%)</span>" if band else "") + "</div>")
+    return "".join(out)
 
 
 def judge_c2(c, r):
@@ -81,9 +117,9 @@ def judge_c2(c, r):
         return "위험", ["기준월에 쓰지 않은 매체를 새로 켰습니다."], ""
     if c.get("kind") == "off":
         return "위험", ["기준월에 쓴 매체를 0원으로 껐습니다."], ""
-    if c["verdict"] == "비교 불가":
+    if c["verdict"] == "판정 불가":
         why = f"과거 비교 달이 {c['months']}개뿐이라" if c["months"] < MIN_HISTORY else "상대 변화를 구할 수 없어"
-        return "비교 불가", [f"{why} 판정하지 않았습니다."], ""
+        return "판정 불가", [f"{why} 판정하지 않았습니다."], ""
     lines = [f"이번 제안: 상대 변화 {fmt_pp(r)}(크기 {pp(abs(r))})",
              f"과거 {len(c['history'])}개월: 중앙값 {pp(c['median'])} · P90 {pp(c['p90'])} · 최댓값 {pp(c['max'])}"]
     if c.get("kind") == "small":
@@ -92,8 +128,8 @@ def judge_c2(c, r):
 
 
 def judge_c3(c, target, r):
-    if c["verdict"] == "비교 불가":
-        return "비교 불가", ["작년 같은 시기에 집행이 없거나 비중이 3% 미만이라 판정하지 않았습니다."], ""
+    if c["verdict"] == "판정 불가":
+        return "판정 불가", ["작년 같은 시기에 집행이 없거나 비중이 3% 미만이라 판정하지 않았습니다."], ""
     ly = f"{label(shift(target, -13))} → {label(shift(target, -12))}"
     return c["verdict"], [f"작년 {ly}: 집행 {fmt_pct(c['spend'])}(상대 {fmt_pp(c['relative'])}) · 효율 {fmt_pct(c['eff'])}",
                           f"이번 제안: 상대 변화 {fmt_pp(r)}"], ""
@@ -170,7 +206,7 @@ def month_notes(m):
     e = html.escape
     rl, s = m["realloc"], m["season"]
     notes = [f"재배분 비율 {fmt_share(rl['value'])}(과거 12개월 최댓값 {'–' if rl['past_max'] is None else fmt_share(rl['past_max'])}) "
-             + tag("위험" if rl["risk"] else "정상" if rl["past_max"] is not None else "비교 불가"),
+             + tag("위험" if rl["risk"] else "정상" if rl["past_max"] is not None else "판정 불가"),
              f"총합 효율 기준월 {fmt_eff(s['base_eff'])} → 모델 기대 {fmt_eff(s['model_eff'])}, 작년 같은 시기 효율 흐름 {fmt_pct(s['last_year'])}"
              + (" " + tag("주의") + " 시즌 하락을 반영하지 못했을 수 있습니다" if s["caution"] else "")]
     for i in m["media"]:
@@ -193,51 +229,41 @@ def criteria(cost_metric, outcome_metric):
     e = html.escape
     eff = f"효율({e(outcome_metric)} ÷ {e(cost_metric)})"
     box = [("기준 1 — 성과 추세와 예산 방향",
-            "최근 3개월 효율이 좋아지는 매체를 줄이거나, 나빠지는 매체를 늘리지 않았는지 봅니다.",
+            "최근 3개월 효율이 좋아지는 매체를 줄이거나, 나빠지는 매체를 늘리지 않았는지 판단합니다.",
             [f"M-1 {eff}이 직전 2개월 평균보다 10% 이상 높고 M-3보다 높으면 개선, 10% 이상 낮고 M-3보다 낮으면 악화, 그 밖은 보합입니다.",
              "개선인데 상대 −5%p보다 더 줄이거나 악화인데 +5%p보다 더 늘리면 위험, 방향은 반대지만 ±5%p 이내면 주의입니다.",
              "보합은 기준 2 · 3으로만 봅니다. M-1 비중 3% 미만 매체는 참고로만 표시합니다."]),
            ("기준 2 — 과거 변동폭",
-            "그 매체가 과거에 실제로 움직이던 폭보다 크게 늘리거나 줄이지 않았는지 봅니다.",
-            ["M-1 이전 12개월의 월간 상대 변화 절댓값(최대 11개, 3개 미만이면 비교 불가)으로 중앙값 · P90 · 최댓값을 구합니다.",
+            "그 매체가 과거에 실제로 움직이던 폭보다 크게 늘리거나 줄이지 않았는지 판단합니다.",
+            ["M-1 이전 12개월의 월간 상대 변화 절댓값(최대 11개, 3개 미만이면 판정 불가)으로 중앙값 · P90 · 최댓값을 구합니다.",
              "과거 중앙값 이하이거나 ±15%p 이내면 정상, P90과 30%p 중 큰 값을 넘거나 과거 최댓값을 넘으면 위험, 그 사이는 주의입니다.",
              "M-1에 쓴 매체를 0원으로 만들거나 새로 켜면 위험입니다. M-1 비중 3% 미만 매체는 비중 변화가 ±1%p 이내면 주의까지만 둡니다."]),
            ("기준 3 — 작년 같은 시기 흐름",
-            "작년 같은 시기(전월 → 당월)의 집행 · 효율 흐름과 크게 어긋나지 않는지 봅니다.",
+            "작년 같은 시기(전월 → 당월)의 집행 · 효율 흐름과 크게 어긋나지 않았는지 판단합니다.",
             ["작년 효율이 15% 이상 떨어졌는데 상대 +10%p를 넘게 늘리거나, 15% 이상 올랐는데 −10%p를 넘게 줄이면 위험입니다.",
              "작년 집행 흐름(상대)과 방향이 반대이고 차이가 20%p를 넘으면 주의입니다.",
-             "작년에 없었거나 비중 3% 미만이던 매체는 비교 불가입니다."]),
-           ("공통",
-            "세 기준 모두 상대 변화로 판정하고, 위험마다 이유를 적습니다.",
-            ["상대 변화 = 매체 증감률 − 총예산 증감률(%p). 비교 기준은 M-1(대상 달의 전월) 실집행입니다.",
-             "참작하는 이유는 포화(예산안 일평균 비용이 효율 곡선의 평균 효율 정점을 넘음)와 프로모션(M-1의 일회성 개선, 작년과 다른 프로모션 시기)뿐이고, 그 밖에는 설명 불가입니다.",
-             "재배분 비율(매체별 비중 변화 절댓값 합 ÷ 2)이 과거 12개월 최댓값을 넘으면 위험, 모델 기대 총합 효율이 M-1보다 오르는데 작년 같은 시기 효율이 15% 이상 떨어졌으면 주의입니다.",
-             "정액제 매체(브랜드검색 등)는 판정에서 빼고 증감만 보입니다. 이 보고서는 브랜드 하나만 봅니다."])]
-    return ("<section class='card'><div class='card-head'><h2>판정 기준(업무 지침)</h2></div><div class='card-body'><div class='crit'>"
+             "작년에 없었거나 비중 3% 미만이던 매체는 판정 불가입니다."])]
+    return ("<section class='card'><div class='card-head'><h2>판정 기준</h2><div class='sub'>상대 변화 = 매체 증감률 − 총예산 증감률(%p). 비교 기준은 M-1(대상 달의 전월) 실집행입니다.</div></div><div class='card-body'><div class='crit'>"
             + "".join(f"<div><h3>{t}</h3><p class='desc'>{d}</p><ul>" + "".join(f"<li>{x}</li>" for x in items) + "</ul></div>"
                       for t, d, items in box)
             + "</div></div></section>")
 
 
 def medium_html(i, m):
-    """매체 하나의 섹션: 증감 숫자 한 줄, 기준 1 · 2 · 3 판정과 근거(기준 2는 그림), 위험 이유."""
+    """매체 하나의 섹션: 증감 숫자 한 줄, 기준 1 · 2 · 3 판정과 근거(기준 1 · 2는 그림), 위험 이유."""
     e = html.escape
-    fixed = i["fixed"]
-    name = f"<h3>{e(i['media'])}</h3>" + ("<span class='top'>상위 2</span>" if i["top2"] else "")
-    if fixed:
-        badges = tag("판정 제외")
-    else:
-        badges = "".join(f"<span class='v'>{CRIT[k]} {tag(i[k]['verdict'])}</span>" for k in ("c1", "c2", "c3"))
-    nums = ("<div class='wrap'><table class='nums'><thead><tr><th class='num'>M-1 실집행</th><th class='num'>예산안 제안</th><th class='num'>증감률</th>"
-            "<th class='num'>상대 변화</th><th class='num'>비중 변화</th></tr></thead><tbody><tr>"
-            f"<td class='num'>{fmt_won(i['base_cost'])}</td><td class='num'>{fmt_won(i['proposed_cost'])}</td>"
-            f"<td class='num'>{signed(fmt_pct(i['change']))}</td><td class='num'>{signed(fmt_pp(i['relative']))}</td>"
+    head = f"<div class='m-head'><h3>{e(i['media'])}</h3>" + ("<span class='top'>상위 2</span>" if i["top2"] else "") + "</div>"
+    diff = i["proposed_cost"] - i["base_cost"]
+    amount = ("+" if diff > 0 else "-" if diff < 0 else "") + fmt_won(abs(diff))
+    nums = ("<div class='wrap'><table class='nums'><thead><tr><th class='num'>예산안 제안</th><th class='num'>M-1 대비 변화</th>"
+            "<th class='num'>비중 변화</th></tr></thead><tbody><tr>"
+            f"<td class='num'>{fmt_won(i['proposed_cost'])}</td>"
+            f"<td class='num'>{signed(amount)} ({signed(fmt_pct(i['change']))})</td>"
             f"<td class='num'>{fmt_share(i['share_base'])} → {fmt_share(i['share_proposed'])} "
             f"({signed(fmt_pp(i['share_proposed'] - i['share_base']))})</td></tr></tbody></table></div>")
-    head = f"<div class='m-head'>{name}{badges}</div>"
-    if fixed:
+    if i["fixed"]:
         return (f"<div class='medium fixed'>{head}{nums}"
-                "<div class='sub'>정액제 매체라 판정에서 빼고 증감만 보입니다.</div></div>")
+                f"<div class='sub'>{tag('판정 불가')} 정액제 매체라 판정하지 않고 증감만 보입니다.</div></div>")
     blocks = (("c1", "기준 1 · 효율 추세와 예산 방향", judge_c1(i["c1"], m["base_month"], i["relative"])),
               ("c2", "기준 2 · 과거 변동폭", judge_c2(i["c2"], i["relative"])),
               ("c3", "기준 3 · 작년 같은 시기 흐름", judge_c3(i["c3"], m["target_month"], i["relative"])))

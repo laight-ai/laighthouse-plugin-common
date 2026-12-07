@@ -33,7 +33,7 @@ TREND = 0.10         # 기준 1: 기준월 효율이 직전 2개월 평균보다
 DIR = 0.05           # 기준 1: 상대 변화가 이보다 크면 추세와 어긋난 방향
 NORMAL = 0.15        # 기준 2: 이 안이면 정상
 LIMIT = 0.30         # 기준 2: 고정 기준
-MIN_HISTORY = 3      # 기준 2: 과거 월간 상대 변화가 이보다 적으면 비교 불가
+MIN_HISTORY = 3      # 기준 2: 과거 월간 상대 변화가 이보다 적으면 판정 불가
 LY_EFF = 0.15        # 기준 3: 작년 효율 흐름 · 총합 효율 시즌 주의
 LY_MOVE = 0.10       # 기준 3: 상대 증감
 LY_GAP = 0.20        # 기준 3: 작년 집행 흐름과의 차이
@@ -355,7 +355,7 @@ def _trend(h, base, m, r, small):
     effs = [h.eff(shift(base, -k), m) for k in (2, 1, 0)]
     res = {"effs": effs, "trend": None}
     if None in effs:
-        res["verdict"] = "비교 불가"
+        res["verdict"] = "판정 불가"
         return res
     avg = (effs[0] + effs[1]) / 2
     if effs[2] >= (1 + TREND) * avg and effs[2] > effs[0]:
@@ -365,7 +365,7 @@ def _trend(h, base, m, r, small):
     else:
         res["trend"] = "보합"
     if r is None:
-        res["verdict"] = "비교 불가"
+        res["verdict"] = "판정 불가"
     elif res["trend"] == "보합":
         res["verdict"] = "해당 없음"
     else:
@@ -389,7 +389,7 @@ def _swing(h, base, m, cb, pr, r, small, share_shift):
         if h.cost(t0, m) and h.total(t0):
             history.append((t1, abs(ratio(h.cost(t1, m), h.cost(t0, m)) - ratio(h.total(t1), h.total(t0)))))
     if len(history) < MIN_HISTORY or r is None:
-        return {"verdict": "비교 불가", "months": len(history)}
+        return {"verdict": "판정 불가", "months": len(history)}
     s = sorted(v for _, v in history)
     med, hi, top = statistics.median(s), p90(s), s[-1]
     a = abs(r)
@@ -404,7 +404,7 @@ def _season(h, target, m, r):
     """기준 3: 작년 같은 시기(LY_M-1 → LY_M)의 집행 · 효율 흐름과 올해 제안 흐름."""
     ly, ly1 = shift(target, -12), shift(target, -13)
     if r is None or not h.cost(ly1, m) or not h.cost(ly, m) or h.share(ly1, m) < SMALL:
-        return {"verdict": "비교 불가"}
+        return {"verdict": "판정 불가"}
     spend = ratio(h.cost(ly, m), h.cost(ly1, m))
     rel = spend - ratio(h.total(ly), h.total(ly1))
     eff = ratio(h.eff(ly, m), h.eff(ly1, m))

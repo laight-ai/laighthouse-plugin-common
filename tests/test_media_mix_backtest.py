@@ -136,8 +136,10 @@ def test_report_asks_for_promotions_and_curves_then_writes_the_page(tmp_path):
     assert "예측 vs 실제" in page and "uplift" in page
     assert "<h1>점검브랜드 예산안 백테스트 타당성 점검(2026년 10월)</h1>" in page
     assert "읽기 전에" not in page and "점검한 달" not in page
-    assert "<th class='num'>M-1 실집행</th><th class='num'>예산안 제안</th><th class='num'>증감률</th>" in page
-    assert page.index("판정 기준(업무 지침)") < page.index("2026년 10월 예산안") and "<h3>기준 2 — 과거 변동폭</h3>" in page
+    assert "<th class='num'>예산안 제안</th><th class='num'>M-1 대비 변화</th><th class='num'>비중 변화</th>" in page
+    assert "상대 변화</th>" not in page   # 상대 변화는 기준 칸에만 적는다
+    assert page.index("<h2>판정 기준</h2>") < page.index("2026년 10월 예산안") and "<h3>기준 2 — 과거 변동폭</h3>" in page
+    assert "<h3>공통</h3>" not in page and "판정하지 않았는지 봅니다" not in page
     assert "class='analysis'" not in page   # --analysis 없이는 분석 글이 없다
     # facts.media: 분석 글에 쓸 매체별 요약(판정 줄 3개, 정액제 없음)
     assert len(out["facts"]["media"]) == 3 and all({"c1", "c2", "c3", "share", "relative"} <= set(x) for x in out["facts"]["media"])
@@ -198,16 +200,24 @@ def test_report_puts_fixed_media_last_and_marks_changes_with_arrows():
     # 매체마다 섹션이 따로 있고, 정액제는 맨 아래
     names = [x.split("</h3>", 1)[0] for x in page.split("<div class='m-head'><h3>")[1:]]
     assert sorted(names) == ["A", "B", "BRS", "C", "D"] and names[-1] == "BRS"
-    # A: 50M → 40M(−20.0%), 총예산 100M 그대로라 상대 −20.0%p. BRS: 5M → 7M(+40.0%)
-    assert "<span class='down'>▼20.0%</span></td><td class='num'><span class='down'>▼20.0%p</span>" in page
-    assert "<span class='up'>▲40.0%</span>" in page
+    # M-1 대비 변화: A 50M → 40M(−10M, −20.0%), BRS 5M → 7M(+2M, +40.0%)
+    assert "<span class='down'>▼₩10,000,000</span> (<span class='down'>▼20.0%</span>)" in page
+    assert "<span class='up'>▲₩2,000,000</span> (<span class='up'>▲40.0%</span>)" in page
+    # 매체 이름 줄에는 판정 뱃지를 두지 않는다. 정액제는 판정 불가
+    assert "<div class='m-head'><h3>A</h3><span class='top'>상위 2</span></div>" in page
+    assert '<span class="tag na">판정 불가</span> 정액제 매체라' in page[page.index("<h3>BRS</h3>"):]
     # 비중 변화: A 50.0% → 40.0%(▼10.0%p), BRS 5.0% → 7.0%(▲2.0%p)
     assert "50.0% → 40.0% (<span class='down'>▼10.0%p</span>)" in page and "<th class='num'>비중 변화</th>" in page
     assert "5.0% → 7.0% (<span class='up'>▲2.0%p</span>)" in page
     a = page[page.index("<h3>A</h3>"):page.index("<h3>B</h3>")]
     # A의 기준 1: 효율 2.0 · 2.0 · 2.6으로 개선인데 −20%p — 판정 이유가 그 섹션 안에 적힌다
     assert "기준 1 · 효율 추세와 예산 방향 <span class=\"tag flag\">위험</span>" in a
-    assert "<li>추세: 개선</li><li>이번 제안: 상대 변화 -20.0%p</li><li>개선 중인데 상대 −5%p보다 더 줄였습니다.</li>" in a
+    assert "<ul><li>추세: 개선</li><li>이번 제안: 상대 변화 -20.0%p</li><li>개선 중인데 상대 −5%p보다 더 줄였습니다.</li>" in a
+    # 기준 1 그림: 2026-07 · 08 · 09 효율 2.00 · 2.00 · 2.60, 보합 범위는 평균 2.0의 ±10%(1.80 ~ 2.20)
+    assert "<title>보합 범위: 1.80 ~ 2.20</title>" in a and "<title>2026년 9월 효율 2.60</title>" in a
+    # 기준월에 없던 D는 효율이 없어 그림 대신 값을 글로 적는다
+    d = page[page.index("<h3>D</h3>"):page.index("<h3>BRS</h3>")]
+    assert "보합 범위" not in d and "<li>효율: 2026년 7월 – → 2026년 8월 – → 2026년 9월 –</li>" in d
     assert "<b>위험 이유</b>" in a and "위험 이유" not in page[page.index("<h3>BRS</h3>"):]
 
 
@@ -228,7 +238,8 @@ def test_swing_chart_bands_match_the_verdict_lines():
     assert "<title>정상: 0.0%p ~ 15.0%p</title>" in sec and "<title>주의: 15.0%p ~ 40.0%p</title>" in sec
     assert "<title>위험: 40.0%p 초과</title>" in sec   # 위험에는 상한이 없다
     assert "이번 제안 35.0%p" in sec and "중앙값 10.0%p" in sec and "최댓값 50.0%p</text>" in sec
-    assert sec.count("<circle") == 11 and "범위 밖" not in sec
+    c2 = sec[sec.index("기준 2 · 과거 변동폭"):sec.index("기준 3 · 작년 같은 시기 흐름")]
+    assert c2.count("<circle") == 11 and "범위 밖" not in sec   # 과거 값마다 점 하나
 
 
 def test_a_far_away_maximum_is_drawn_outside_the_axis():
@@ -257,7 +268,7 @@ def test_guideline_verdicts_and_reasons():
     # C: 보합이라 기준 1은 보지 않는다. 작년 효율 +50%인데 −20%p(−10%p 초과)라 기준 3 위험
     assert v["C"] == ("해당 없음", "위험", "위험")
     # D: 기준월에 없던 매체를 새로 켰다
-    assert v["D"] == ("비교 불가", "위험", "비교 불가") and rows["D"]["c2"]["kind"] == "new"
+    assert v["D"] == ("판정 불가", "위험", "판정 불가") and rows["D"]["c2"]["kind"] == "new"
     assert abs(rows["A"]["relative"] + 0.2) < 1e-9
 
     why = {m: [t for _, _, t in rows[m]["reasons"]] for m in "ABCD"}
