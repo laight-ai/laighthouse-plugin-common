@@ -1,12 +1,12 @@
 """미디어믹스 예산안 백테스트 타당성 점검 — prepare.py·build_report.py가 쓰는 본체.
 
-과거 대상 달마다 backtest 예산안(get_media_mix_plan의 `baseline`)을 기준월 실적과 견주어, 업무 지침 「미디어믹스 ML 결과
+과거 대상 달마다 backtest 예산안(get_media_mix_plan의 `baseline`)을 M-1 실적과 견주어, 업무 지침 「미디어믹스 ML 결과
 현업 타당성 검증」의 기준 1 · 2 · 3으로 매체별로 판정한다. `baseline` 은 잔여 예산을 채운 배분(계획 기본값)이다.
 
 - 기준 1 성과 추세와 예산 방향: 최근 3개월 효율 추세(개선 · 보합 · 악화)와 상대 변화(매체 증감률 − 총예산 증감률)
-- 기준 2 과거 변동폭: 상대 변화를 기준월 이전 12개월 월간 상대 변화의 중앙값 · P90 · 최댓값, 고정 기준 15% · 30%와 견준다
-- 기준 3 작년 동기 흐름: 작년 같은 시기(전월 → 당월)의 집행 · 효율 흐름과 올해 제안 흐름
-위험마다 포화(get_media_mix_reward_curves) · 프로모션(list_promotions)으로 설명되는지 적는다. 정액제 매체는 판정에서 뺀다.
+- 기준 2 과거 변동폭: 상대 변화를 M-1 이전 12개월 월간 상대 변화의 중앙값 · P90 · 최댓값, 고정 기준 15% · 30%와 견준다
+- 기준 3 전년 동월 흐름: 전년 동월(M-13 → M-12)의 집행 · 효율 흐름과 올해 제안 흐름
+기준 초과 판정마다 포화(get_media_mix_reward_curves) · 프로모션(list_promotions)으로 설명되는지 적는다. 정액제 매체는 판정에서 뺀다.
 대상 달의 실제 실적은 총예산과 참고용 「예측 vs 실제」 표에만 쓴다.
 
 월 실적은 get_ad_performance(time_grain month, group_by media, metrics 생략) 응답을 Net 비용으로 바꿔 쓴다.
@@ -29,15 +29,15 @@ else:
     raise SystemExit("saved_responses.py를 찾을 수 없다 (shared/assets)")
 import saved_responses as sr  # noqa: E402
 
-TREND = 0.10         # 기준 1: 기준월 효율이 직전 2개월 평균보다 이만큼 높으면 개선 · 낮으면 악화
+TREND = 0.10         # 기준 1: M-1 효율이 직전 2개월 평균보다 이만큼 높으면 개선 · 낮으면 악화
 DIR = 0.05           # 기준 1: 상대 변화가 이보다 크면 추세와 어긋난 방향
 NORMAL = 0.15        # 기준 2: 이 안이면 정상
 LIMIT = 0.30         # 기준 2: 고정 기준
-MIN_HISTORY = 3      # 기준 2: 과거 월간 상대 변화가 이보다 적으면 비교 불가
-LY_EFF = 0.15        # 기준 3: 작년 효율 흐름 · 총합 효율 시즌 주의
+MIN_HISTORY = 3      # 기준 2: 과거 월간 상대 변화가 이보다 적으면 판정 불가
+LY_EFF = 0.15        # 기준 3: 전년 동월 효율 흐름 · 총합 효율 시즌 주의
 LY_MOVE = 0.10       # 기준 3: 상대 증감
-LY_GAP = 0.20        # 기준 3: 작년 집행 흐름과의 차이
-SMALL = 0.03         # 기준월(기준 3은 작년 전월) 비중이 이보다 작은 매체는 소액
+LY_GAP = 0.20        # 기준 3: 전년 동월 집행 흐름과의 차이
+SMALL = 0.03         # M-1(기준 3은 M-13) 비중이 이보다 작은 매체는 소액
 SMALL_SHIFT = 0.01   # 기준 2: 소액 매체 비중 변화가 이 안이면 주의까지만
 FIXED_RE = re.compile(r"(?<![a-z])brs(?![a-z])")   # 정액제 매체(네이버 브랜드검색). 계획의 fixed_media도 정액제로 본다
 MAX_SPAN_DAYS = 730  # get_ad_performance month grain 상한
@@ -215,7 +215,7 @@ def p90(values):
 
 
 def summary_rows(plan):
-    """{매체: {"baseline": {cost, outcome}}} — 예산안 제안. 기준월 실적은 광고 성과 응답(History)에서 읽는다."""
+    """{매체: {"baseline": {cost, outcome}}} — 예산안 제안. M-1 실적은 광고 성과 응답(History)에서 읽는다."""
     rows = {}
     for r in plan.get("summary") or []:
         b = r.get("baseline") or {}
@@ -319,10 +319,15 @@ def judge_month(target, plan, data, curves, promos):
         item["c1"] = _trend(h, base, m, r, small)
         item["c2"] = _swing(h, base, m, cb, pr, r, small, share_p[m] - item["share_base"])
         item["c3"] = _season(h, target, m, r)
-        item["reasons"] = _reasons(item, base, target, (curves or {}).get(m), promos, curves is not None, days)
+        item["reasons"], item["explain"] = _reasons(item, base, target, (curves or {}).get(m), promos, curves is not None, days)
         item["risk"] = bool(item["reasons"])
         item["explained"] = item["risk"] and all(ok for _, ok, _ in item["reasons"])
         items.append(item)
+    base_days = (last_day(base) - first_day(base)).days + 1
+    gain = {i["media"]: _gain((curves or {}).get(i["media"]), i["base_cost"] / base_days) for i in items if not i["fixed"]}
+    for i in items:
+        if not i["fixed"] and not all(ok for _, ok, _ in i["reasons"]):
+            i["plan_why"] = _plan_why(i, gain, (curves or {}).get(i["media"]), base_days, days)
     past = [x for x in (h.realloc(shift(base, -k)) for k in range(11)) if x is not None]
     moved = sum(abs(share_p[m] - h.share(base, m)) for m in h.media) / 2
     ly, ly1 = shift(target, -12), shift(target, -13)
@@ -355,7 +360,7 @@ def _trend(h, base, m, r, small):
     effs = [h.eff(shift(base, -k), m) for k in (2, 1, 0)]
     res = {"effs": effs, "trend": None}
     if None in effs:
-        res["verdict"] = "비교 불가"
+        res["verdict"] = "판정 불가"
         return res
     avg = (effs[0] + effs[1]) / 2
     if effs[2] >= (1 + TREND) * avg and effs[2] > effs[0]:
@@ -365,51 +370,53 @@ def _trend(h, base, m, r, small):
     else:
         res["trend"] = "보합"
     if r is None:
-        res["verdict"] = "비교 불가"
-    elif res["trend"] == "보합":
-        res["verdict"] = "해당 없음"
+        res["verdict"] = "판정 불가"
+    elif res["trend"] == "보합":   # 지침: 보합은 기준 2 · 3으로만 본다 — 기준 1로는 주의 · 기준 초과를 내지 않는다
+        res["verdict"] = "정상"
     else:
-        against = r < -DIR if res["trend"] == "개선" else r > DIR
-        res["verdict"] = "위험" if against else "주의" if abs(r) <= DIR else "정상"
-    if small and res["verdict"] in ("위험", "주의", "정상"):
+        up = res["trend"] == "개선"
+        against = r < -DIR if up else r > DIR
+        opposite = r < 0 if up else r > 0   # 지침 「±5%p 이내 → 주의(방향은 맞지 않지만 크지 않음)」: 맞는 방향이면 크기와 상관없이 정상
+        res["verdict"] = "기준 초과" if against else "주의" if opposite else "정상"
+    if small and res["verdict"] in ("기준 초과", "주의", "정상"):
         res.update(verdict="참고", raw=res["verdict"])
     return res
 
 
 def _swing(h, base, m, cb, pr, r, small, share_shift):
-    """기준 2: 상대 변화를 기준월 이전 12개월(MoM 11개)의 상대 변화 절댓값 분포와 견준다."""
+    """기준 2: 상대 변화를 M-1 이전 12개월(MoM 11개)의 상대 변화 절댓값 분포와 견준다."""
     if not cb:
-        return {"verdict": "위험", "kind": "new"}
+        return {"verdict": "기준 초과", "kind": "new"}
     if not pr:
-        return {"verdict": "위험", "kind": "off"}
-    moms = []
+        return {"verdict": "기준 초과", "kind": "off"}
+    history = []   # (달, 그 달의 전월 대비 상대 변화 절댓값)
     for k in range(11):
         t1 = shift(base, -k)
         t0 = shift(t1, -1)
         if h.cost(t0, m) and h.total(t0):
-            moms.append(abs(ratio(h.cost(t1, m), h.cost(t0, m)) - ratio(h.total(t1), h.total(t0))))
-    if len(moms) < MIN_HISTORY or r is None:
-        return {"verdict": "비교 불가", "months": len(moms)}
-    s = sorted(moms)
+            history.append((t1, abs(ratio(h.cost(t1, m), h.cost(t0, m)) - ratio(h.total(t1), h.total(t0)))))
+    if len(history) < MIN_HISTORY or r is None:
+        return {"verdict": "판정 불가", "months": len(history)}
+    s = sorted(v for _, v in history)
     med, hi, top = statistics.median(s), p90(s), s[-1]
     a = abs(r)
-    verdict = "정상" if a <= med or a <= NORMAL else "위험" if a > max(hi, LIMIT) or a > top else "주의"
-    res = {"verdict": verdict, "median": med, "p90": hi, "max": top}
-    if small and verdict == "위험" and abs(share_shift) <= SMALL_SHIFT:
+    verdict = "정상" if a <= med or a <= NORMAL else "기준 초과" if a > max(hi, LIMIT) or a > top else "주의"
+    res = {"verdict": verdict, "median": med, "p90": hi, "max": top, "history": history[::-1]}
+    if small and verdict == "기준 초과" and abs(share_shift) <= SMALL_SHIFT:
         res.update(verdict="주의", kind="small")
     return res
 
 
 def _season(h, target, m, r):
-    """기준 3: 작년 같은 시기(LY_M-1 → LY_M)의 집행 · 효율 흐름과 올해 제안 흐름."""
+    """기준 3: 전년 동월(M-13 → M-12)의 집행 · 효율 흐름과 올해 제안 흐름."""
     ly, ly1 = shift(target, -12), shift(target, -13)
     if r is None or not h.cost(ly1, m) or not h.cost(ly, m) or h.share(ly1, m) < SMALL:
-        return {"verdict": "비교 불가"}
+        return {"verdict": "판정 불가"}
     spend = ratio(h.cost(ly, m), h.cost(ly1, m))
     rel = spend - ratio(h.total(ly), h.total(ly1))
     eff = ratio(h.eff(ly, m), h.eff(ly1, m))
     if eff is not None and ((eff <= -LY_EFF and r > LY_MOVE) or (eff >= LY_EFF and r < -LY_MOVE)):
-        verdict = "위험"
+        verdict = "기준 초과"
     elif rel * r < 0 and abs(rel - r) > LY_GAP:   # 방향이 반대(어느 쪽이든 0이면 방향이 없다)
         verdict = "주의"
     else:
@@ -417,53 +424,130 @@ def _season(h, target, m, r):
     return {"verdict": verdict, "spend": spend, "eff": eff, "relative": rel}
 
 
+def _is_zero(v):
+    return fmt_share(abs(v)) == "0.0%"
+
+
+def _moved(g, tc):
+    """예산안이 이 매체를 얼마나 움직였는지와 총예산 흐름을 문장으로. 상대 변화(g − tc)를 말로 푼다."""
+    if g is None:
+        move = "예산안은 이 매체에 새로 예산을 배정했습니다."
+    elif _is_zero(g):
+        move = "예산안은 이 매체 예산을 M-1과 같게 두었습니다."
+    else:
+        same = tc is not None and not _is_zero(tc) and (g > 0) == (tc > 0)
+        how = ("만" if abs(g) < abs(tc) else "나") if same else ""
+        move = f"예산안은 이 매체를 {fmt_share(abs(g))}{how} {'늘렸습니다' if g > 0 else '줄였습니다'}."
+    if tc is None:
+        return move
+    total = "총예산은 M-1과 같습니다." if _is_zero(tc) else f"총예산은 M-1보다 {fmt_share(abs(tc))} {'늘었습니다' if tc > 0 else '줄었습니다'}."
+    return f"{move} {total}"
+
+
 def _reasons(item, base, target, curve, promos, have_curves, days):
-    """위험마다 (기준, 데이터로 설명되는가, 한 줄 이유). 참작하는 이유는 지침대로 포화와 프로모션(일회성)뿐이다."""
-    out = []
-    r = item["relative"]
+    """기준 초과 판정마다 (기준, 데이터로 설명되는가, 이유 문장)의 목록과, 기준별 (설명되는가, 설명 · 확인한 것만 적은 문장,
+    포화를 확인했으면 그림용 효율 곡선 · 정점 · 제안 · M-1 하루 평균).
+    참작하는 이유는 지침대로 포화와 프로모션(일회성)뿐이다."""
+    out, explain = [], {}
+    r, g = item["relative"], item["change"]
+    tc = None if r is None or g is None else g - r
     for key in ("c1", "c2", "c3"):
         c = item[key]
-        if c["verdict"] != "위험":
+        if c["verdict"] != "기준 초과":
             continue
         cut = r is not None and r < 0
         if key == "c1":
-            what = f"효율이 {c['trend']} 중인데 상대 {fmt_pp(r)}"
+            e0, e2 = c["effs"][0], c["effs"][2]
+            what = (f"효율이 {'좋아지고' if c['trend'] == '개선' else '나빠지고'} 있습니다"
+                    f"({label(shift(base, -2))} {fmt_eff(e0)} → {label(base)} {fmt_eff(e2)}). {_moved(g, tc)}")
         elif c.get("kind") == "new":
-            what, cut = "기준월에 없던 매체를 새로 켬", False
+            what, cut = f"M-1에 쓰지 않은 매체에 {josa(fmt_won(item['proposed_cost']), '을')} 새로 배정했습니다.", False
         elif c.get("kind") == "off":
-            what, cut = "기준월에 쓴 매체를 0원으로 끔", False
+            what, cut = f"M-1에 {josa(fmt_won(item['base_cost']), '을')} 쓴 매체를 0원으로 껐습니다.", False
         elif key == "c2":
             line = max(c["p90"], LIMIT)
-            what = (f"상대 {fmt_pp(r)}가 과거 최댓값 {fmt_share(c['max'])}p를 넘음" if abs(r) > c["max"] and abs(r) <= line
-                    else f"상대 {fmt_pp(r)}가 과거 P90 · 30% 중 큰 값 {fmt_share(line)}p를 넘음(과거 최댓값 {fmt_share(c['max'])}p)")
+            past = (f"과거 {len(c['history'])}개월 동안 이 매체 증감률은 총예산 증감률과 보통 {fmt_share(c['median'])}p, "
+                    f"가장 크게는 {fmt_share(c['max'])}p 벌어졌습니다.")
+            now = (f"이번 예산안은 {fmt_share(abs(r))}p 벌어져(이 매체 {fmt_pct(g)}, 총예산 {fmt_pct(tc)}) "
+                   + ("과거 최댓값보다 크게 움직였습니다." if abs(r) > c["max"] and abs(r) <= line
+                      else f"과거 상위 10%(P90 {fmt_share(c['p90'])}p)와 고정 기준 30%p 중 큰 값인 {fmt_share(line)}p를 넘었습니다."))
+            what = f"{past} {now}"
         else:
-            what = f"작년 같은 시기 효율 {fmt_pct(c['eff'])}인데 상대 {fmt_pp(r)}"
+            ly = f"{label(shift(target, -13))} → {label(shift(target, -12))}"
+            what = (f"전년 동월({ly})에는 이 매체 효율이 {fmt_share(abs(c['eff']))} "
+                    f"{'올랐습니다' if c['eff'] > 0 else '떨어졌습니다'}. {_moved(g, tc)}")
         why = None
         if key == "c1" and c["trend"] == "개선" and promos_in(promos, base):
-            why = f"기준월 프로모션 「{promos_in(promos, base)[0]}」로 일회성 개선일 수 있음"
+            why = f"M-1에 자사 프로모션 「{promos_in(promos, base)[0]}」 기간이 있어 효율 개선이 일회성일 수 있습니다."
         if key == "c3" and promos is not None:
             ly = (bool(promos_in(promos, shift(target, -13))), bool(promos_in(promos, shift(target, -12))))
             if ly != (bool(promos_in(promos, base)), bool(promos_in(promos, target))):
-                why = "프로모션 시기가 작년과 다름"
-        note = None
+                why = "프로모션 시기가 전년 동월과 달라 그때와 다르게 움직일 수 있습니다."
+        notes, sat = [], None
         if why is None and cut:
             top, x = _peak(curve), item["proposed_cost"] / days
             peak, falls = top or (None, False)
+            if top is not None:   # 보고서 그림용: 효율 곡선과 정점 · 제안 · M-1 하루 평균
+                sat = {"points": [(c_, m_) for c_, m_ in zip(curve["cost"], curve["mean"]) if isinstance(m_, (int, float))],
+                       "peak": peak, "falls": falls, "proposed": x,
+                       "base": item["base_cost"] / ((last_day(base) - first_day(base)).days + 1)}
             if top is None:
-                note = "효율 곡선이 없어 포화를 확인하지 못함" if have_curves else "효율 곡선을 받지 못해 포화를 확인하지 못함"
+                notes.append("효율 곡선이 없어 포화인지 확인하지 못했습니다." if have_curves else "효율 곡선을 받지 못해 포화인지 확인하지 못했습니다.")
             elif not falls:
-                note = f"포화 아님(평균 효율이 곡선 끝 일 {fmt_won(peak)}까지 내려가지 않음, 제안 일평균 {fmt_won(x)})"
+                notes.append(f"효율 곡선의 평균 효율이 곡선 끝(하루 {fmt_won(peak)})까지 떨어지지 않아 포화로 볼 수 없습니다.")
             elif x > peak and not peak:
-                why = f"포화 구간(효율 곡선의 평균 효율이 처음부터 내려가고, 제안 일평균은 {fmt_won(x)})"
+                why = (f"효율 곡선을 보면 이 매체는 예산을 늘릴수록 평균 효율이 처음부터 떨어집니다. "
+                       f"제안한 하루 평균 {fmt_won(x)}도 포화 구간이라 줄인 것이 설명됩니다.")
             elif x > peak:
-                why = f"포화 구간(제안 일평균 {fmt_won(x)}이 평균 효율 정점 일 {fmt_won(peak)}을 넘음)"
+                why = (f"효율 곡선상 평균 효율은 하루 {fmt_won(peak)}에서 가장 높은데, 줄인 뒤에도 하루 평균 {josa(fmt_won(x), '으로')} 그보다 많습니다. "
+                       "포화 구간이라 줄인 것이 설명됩니다.")
             else:
-                note = f"포화 아님(제안 일평균 {fmt_won(x)}, 평균 효율 정점 일 {fmt_won(peak)})"
+                notes.append(f"효율 곡선상 평균 효율은 하루 {fmt_won(peak)}에서 가장 높은데, 제안한 하루 평균 {josa(fmt_won(x), '은')} 그보다 적어 포화 구간이 아닙니다.")
         if why is None and promos is None and (key == "c3" or c.get("trend") == "개선"):
-            note = "; ".join(x for x in (note, "프로모션 일정을 확인하지 못함") if x)
-        text = f"{what} — " + (f"참작: {why}" if why else "설명 불가" + (f": {note}" if note else ""))
-        out.append((key, why is not None, text))
-    return out
+            notes.append("프로모션 일정을 확인하지 못했습니다.")
+        tail = why if why else " ".join(notes + ["데이터(포화 · 프로모션)로는 설명되지 않습니다."])
+        out.append((key, why is not None, f"{what} {tail}"))
+        explain[key] = (why is not None, why or " ".join(notes), sat)
+    return out, explain
+
+
+def _gain(curve, x):
+    """효율 곡선에서 하루 x원을 쓰다가 1원을 더 쓸 때 늘어나는 성과 — (하루 비용 × 평균 효율)의, x가 든 구간 기울기.
+    곡선 끝을 넘으면 마지막 구간으로 본다. 곡선이 없거나 모양이 다르면 None."""
+    if not isinstance(curve, dict) or not isinstance(curve.get("cost"), list) or not isinstance(curve.get("mean"), list):
+        return None
+    pts = [(c, m) for c, m in zip(curve["cost"], curve["mean"]) if isinstance(c, (int, float)) and isinstance(m, (int, float))]
+    if len(pts) < 2 or len(curve["cost"]) != len(curve["mean"]):
+        return None
+    k = next((n for n in range(1, len(pts)) if pts[n][0] >= x), len(pts) - 1)
+    (c0, m0), (c1, m1) = pts[k - 1], pts[k]
+    return None if c1 == c0 else (c1 * m1 - c0 * m0) / (c1 - c0)
+
+
+def _plan_why(item, gain, curve, base_days, days):
+    """설명되지 않는 기준 초과가 있는 매체: 예산안이 왜 그렇게 배분했는지. 배분은 1원을 더 쓸 때 늘어나는 성과가 큰 매체로
+    예산을 옮기므로, M-1 하루 평균에서의 그 값을 정액제를 뺀 매체끼리 견준다. 이 매체 곡선이 없으면 None."""
+    mine = gain.get(item["media"])
+    if mine is None:
+        return None
+    xb, xp = item["base_cost"] / base_days, item["proposed_cost"] / days
+    after = _gain(curve, xp)
+    ranked = sorted(((m, v) for m, v in gain.items() if v is not None), key=lambda mv: -mv[1])
+    rank = 1 + sum(v > mine for _, v in ranked)
+    place = "가장 많습니다" if rank == 1 else "가장 적습니다" if rank == len(ranked) else f"{rank}번째입니다"
+    where = f"M-1 하루 평균 {fmt_won(xb)}에서 이 매체에 1원을 더 쓰면" if xb else "M-1에 쓰지 않은 이 매체에 1원을 처음 쓰면"
+    moves = ("늘지 않" if fmt_eff(abs(mine)) == "0.00" else f"{fmt_eff(abs(mine))} {'늘' if mine > 0 else '오히려 줄'}")
+    effect = f"효율 곡선으로 보면 {where} 성과가 {moves}"
+    text = [f"예산 증가에 대한 성과 효율이 가장 좋은 매체로 예산을 재분배합니다. "
+            + (f"{effect}어, 효율 곡선이 있는 매체 {len(ranked)}개 중 {place}." if len(ranked) > 1 else f"{effect}습니다.")]
+    if after is not None and fmt_eff(after) != fmt_eff(mine):
+        text.append(f"예산안대로 하루 평균 {josa(fmt_won(xp), '을')} 쓰면 이 값은 {josa(fmt_eff(after), '으로')} "
+                    f"{'줄어듭니다' if after < mine else '늘어납니다'}.")
+    c1 = item["c1"]
+    if c1["verdict"] == "기준 초과" and not item["explain"]["c1"][0]:
+        text.append(f"다만 효율 곡선은 M-1 ~ M-4와 전년 동월의 실적 데이터를 학습합니다. 최근 데이터일수록 가중치를 높이지만 그 차이가 크지 않아, "
+                    f"최근 3개월 동안 효율이 {'나빠진' if c1['trend'] == '악화' else '좋아진'} 흐름은 약하게만 반영됩니다.")
+    return {"text": " ".join(text), "lines": text, "bars": ranked, "base_daily": xb, "proposed_daily": xp, "after": after}
 
 
 def _peak(curve):
@@ -481,7 +565,7 @@ def _peak(curve):
 
 
 def tally(months):
-    """판정 줄(정액제 뺀 매체 × 달)과 위험 줄 집계."""
+    """판정 줄(정액제 뺀 매체 × 달)과 기준 초과 줄 집계."""
     rows = [(m, i) for m in months for i in m["media"] if not i["fixed"]]
     risk = [(m, i) for m, i in rows if i["risk"]]
     unexplained = [(m, i) for m, i in risk if not i["explained"]]
@@ -521,6 +605,25 @@ def fmt_eff(v):
     return "–" if v is None else f"{_dec(v, '0.01')}"
 
 
+def josa(text, particle):
+    """숫자(₩1,290,323 · 5.43)나 한글 뒤에 받침에 맞는 조사를 붙인다. particle: 을 · 은 · 으로.
+    ₩ 금액은 「원」으로 읽으므로 받침 뒤 조사다. 그 밖의 숫자는 마지막 숫자를 읽는 소리로 본다
+    (0은 영 · 십 · 백 · 천 · 만 모두 받침, 1 · 7 · 8은 ㄹ, 2 · 4 · 5 · 9는 받침 없음)."""
+    last = text[-1]
+    if text.startswith("₩"):
+        kind = "final"
+    elif last.isdigit():
+        kind = "vowel" if last in "2459" else "rieul" if last in "178" else "final"
+    elif "가" <= last <= "힣":
+        jong = (ord(last) - 0xAC00) % 28
+        kind = "vowel" if jong == 0 else "rieul" if jong == 8 else "final"
+    else:
+        kind = "final"
+    after_final, after_vowel = {"을": ("을", "를"), "은": ("은", "는"), "으로": ("으로", "로")}[particle]
+    light = kind == "vowel" or (particle == "으로" and kind == "rieul")
+    return text + (after_vowel if light else after_final)
+
+
 def ratio_text(n, d):
     return "–" if not d else fmt_pct(n / d, False)
 
@@ -531,7 +634,8 @@ CRIT = {"c1": "기준 1", "c2": "기준 2", "c3": "기준 3"}
 def facts(months, failed):
     t = tally(months)
     risks = [{"target_month": m["target_month"], "media": i["media"], "top2": i["top2"], "explained": i["explained"],
-              "reasons": [f"{CRIT[k]}: {text}" for k, _, text in i["reasons"]]}
+              "reasons": [f"{CRIT[k]}: {text}" for k, _, text in i["reasons"]],
+             **({"plan_why": i["plan_why"]["text"]} if i.get("plan_why") else {})}
              for m in months for i in m["media"] if not i["fixed"] and i["risk"]]
     fixed = [{"target_month": m["target_month"], "media": i["media"], "change": fmt_pct(i["change"]),
               "share": f"{fmt_share(i['share_base'])} → {fmt_share(i['share_proposed'])}", "source": i.get("source")}
