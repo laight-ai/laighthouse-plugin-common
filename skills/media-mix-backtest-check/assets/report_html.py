@@ -28,7 +28,7 @@ td{border-bottom:1px solid #eef0f3;padding:7px 10px;vertical-align:top}.num{text
 .reasons{margin-top:10px;border-radius:10px;padding:8px 14px;font-size:13px;background:#fdecec;border:1px solid #f6c9c9}.reasons.explained{background:#eef9f4;border-color:#c7e8d9}
 .reasons div{margin:2px 0}tr.total td{font-weight:700;background:#fafbfc}details{padding:0 20px 14px}summary{cursor:pointer;padding:10px 0;font-weight:600}"""
 
-TAG = {"정상": "ok", "주의": "warn", "위험": "flag"}
+TAG = {"정상": "ok", "주의": "warn", "근거 필요": "flag"}
 
 
 def tag(word):
@@ -54,17 +54,26 @@ def pp(v):
     return fmt_share(v) + "p"
 
 
-TREND_NOTE = {"위험": {"개선": "개선 중인데 상대 −5%p보다 더 줄였습니다.", "악화": "악화 중인데 상대 +5%p보다 더 늘렸습니다."},
-              "주의": {"개선": "개선 중인데 상대 변화가 ±5%p 이내입니다.", "악화": "악화 중인데 상대 변화가 ±5%p 이내입니다."},
-              "정상": {"개선": "개선 중인 매체를 상대 +5%p보다 더 늘렸습니다.", "악화": "악화 중인 매체를 상대 −5%p보다 더 줄였습니다."}}
+TREND_NOTE = {"근거 필요": {"개선": "개선 중인데 총예산 증감률보다 5%p 넘게 낮게 잡았습니다.",
+                       "악화": "악화 중인데 총예산 증감률보다 5%p 넘게 높게 잡았습니다."},
+              "주의": {"개선": "개선 중인데 총예산 증감률과의 차이가 ±5%p 이내라 추세를 따랐다고 보기 어렵습니다.",
+                     "악화": "악화 중인데 총예산 증감률과의 차이가 ±5%p 이내라 추세를 따랐다고 보기 어렵습니다."},
+              "정상": {"개선": "개선 중인 매체를 총예산 증감률보다 5%p 넘게 높게 잡았습니다.",
+                     "악화": "악화 중인 매체를 총예산 증감률보다 5%p 넘게 낮게 잡았습니다."}}
 
 
-def judge_c1(c, base, r):
+def proposal(i):
+    """이번 제안을 이 매체 · 총예산 증감률과 둘의 차이(상대 변화)로."""
+    g, r = i["change"], i["relative"]
+    return f"이번 제안: 이 매체 {fmt_pct(g)} · 총예산 {fmt_pct(g - r)} → 차이 {fmt_pp(r)}"
+
+
+def judge_c1(c, base, i):
     chart = trend_chart(c, base)
     effs = " → ".join(f"{label(shift(base, -k))} {fmt_eff(e)}" for k, e in zip((2, 1, 0), c["effs"]))
     lines = ([] if chart else [f"효율: {effs}"]) + [f"추세: {c['trend'] or '구할 수 없음'}"]   # 그림이 있으면 효율 값은 그림에 적힌다
-    if r is not None and c["trend"] in ("개선", "악화"):
-        lines.append(f"이번 제안: 상대 변화 {fmt_pp(r)}")
+    if i["relative"] is not None and c["trend"] in ("개선", "악화"):
+        lines.append(proposal(i))
     verdict = c.get("raw", c["verdict"])
     if c["trend"] in ("개선", "악화") and verdict in TREND_NOTE:
         lines.append(TREND_NOTE[verdict][c["trend"]])
@@ -112,38 +121,40 @@ def trend_chart(c, base):
     return "".join(out)
 
 
-def judge_c2(c, r):
+def judge_c2(c, i):
+    r = i["relative"]
     if c.get("kind") == "new":
-        return "위험", ["M-1에 쓰지 않은 매체를 새로 켰습니다."], ""
+        return "근거 필요", ["M-1에 쓰지 않은 매체를 새로 켰습니다."], ""
     if c.get("kind") == "off":
-        return "위험", ["M-1에 쓴 매체를 0원으로 껐습니다."], ""
+        return "근거 필요", ["M-1에 쓴 매체를 0원으로 껐습니다."], ""
     if c["verdict"] == "판정 불가":
         why = f"과거 비교 달이 {c['months']}개뿐이라" if c["months"] < MIN_HISTORY else "상대 변화를 구할 수 없어"
         return "판정 불가", [f"{why} 판정하지 않았습니다."], ""
-    lines = [f"이번 제안: 상대 변화 {fmt_pp(r)}(크기 {pp(abs(r))})",
+    lines = [proposal(i),
              f"과거 {len(c['history'])}개월: 중앙값 {pp(c['median'])} · P90 {pp(c['p90'])} · 최댓값 {pp(c['max'])}"]
     if c.get("kind") == "small":
-        lines.append("M-1 비중 3% 미만이고 비중 변화가 ±1%p 이내라 위험 대신 주의로 둡니다.")
+        lines.append("M-1 비중 3% 미만이고 비중 변화가 ±1%p 이내라 근거 필요 대신 주의로 둡니다.")
     return c["verdict"], lines, swing_chart(c, abs(r))
 
 
-def judge_c3(c, target, r):
+def judge_c3(c, target, i):
     if c["verdict"] == "판정 불가":
         return "판정 불가", ["작년 같은 시기에 집행이 없거나 비중이 3% 미만이라 판정하지 않았습니다."], ""
     ly = f"{label(shift(target, -13))} → {label(shift(target, -12))}"
-    return c["verdict"], [f"작년 {ly}: 집행 {fmt_pct(c['spend'])}(상대 {fmt_pp(c['relative'])}) · 효율 {fmt_pct(c['eff'])}",
-                          f"이번 제안: 상대 변화 {fmt_pp(r)}"], ""
+    ly_total = c["spend"] - c["relative"]
+    return c["verdict"], [f"작년 {ly}: 이 매체 집행 {fmt_pct(c['spend'])} · 총예산 {fmt_pct(ly_total)} → 차이 {fmt_pp(c['relative'])}",
+                          f"작년 {ly}: 이 매체 효율 {fmt_pct(c['eff'])}", proposal(i)], ""
 
 
-ZONE = {"정상": "#e3f4ec", "주의": "#fdeccc", "위험": "#f9dada"}
+ZONE = {"정상": "#e3f4ec", "주의": "#fdeccc", "근거 필요": "#f9dada"}
 
 
 def swing_chart(c, a):
-    """기준 2 띠 그림: 정상 · 주의 · 위험 구간 위에 과거 월간 상대 변화(회색 점)와 이번 제안(검은 삼각형)을 찍고,
+    """기준 2 띠 그림: 정상 · 주의 · 근거 필요 구간 위에 과거 월간 상대 변화(회색 점)와 이번 제안(검은 삼각형)을 찍고,
     중앙값 · P90 · 최댓값은 눈금이 겹쳐도 읽히도록 이름표를 세 줄에 나눠 단다."""
     med, hi, top = c["median"], c["p90"], c["max"]
     normal = max(med, NORMAL)
-    risk = max(normal, min(max(hi, LIMIT), top))   # 판정식과 같다: 정상이 아니고 이 값을 넘으면 위험
+    risk = max(normal, min(max(hi, LIMIT), top))   # 판정식과 같다: 정상이 아니고 이 값을 넘으면 근거 필요
     span = max(a, hi, LIMIT)
     if top <= 2 * span:   # 최댓값이 동떨어지게 크면 축에 넣지 않고 오른쪽 끝에 「범위 밖」으로 둔다
         span = top if top > span else span
@@ -154,10 +165,10 @@ def swing_chart(c, a):
         return x0 + (x1 - x0) * min(v, xmax) / xmax
 
     out = [f"<svg class='chart' viewBox='0 0 {w} 118' role='img' aria-label='과거 변동폭과 이번 제안'>"]
-    for lo, hi_, word in ((0, normal, "정상"), (normal, risk, "주의"), (risk, xmax, "위험")):
+    for lo, hi_, word in ((0, normal, "정상"), (normal, risk, "주의"), (risk, xmax, "근거 필요")):
         if hi_ > lo:
             out.append(f"<rect x='{x(lo):.1f}' y='46' width='{x(hi_) - x(lo):.1f}' height='26' fill='{ZONE[word]}'>"
-                       f"<title>{word}: {pp(lo) + ' 초과' if word == '위험' else f'{pp(lo)} ~ {pp(hi_)}'}</title></rect>")
+                       f"<title>{word}: {pp(lo) + ' 초과' if word == '근거 필요' else f'{pp(lo)} ~ {pp(hi_)}'}</title></rect>")
     for v in (NORMAL, LIMIT):
         out.append(f"<line x1='{x(v):.1f}' x2='{x(v):.1f}' y1='46' y2='72' stroke='#9aa3ad' stroke-dasharray='3 3'/>")
     for row, (v, name) in enumerate(((med, "중앙값"), (hi, "P90"), (top, "최댓값"))):
@@ -206,7 +217,7 @@ def month_notes(m):
     e = html.escape
     rl, s = m["realloc"], m["season"]
     notes = [f"재배분 비율 {fmt_share(rl['value'])}(과거 12개월 최댓값 {'–' if rl['past_max'] is None else fmt_share(rl['past_max'])}) "
-             + tag("위험" if rl["risk"] else "정상" if rl["past_max"] is not None else "판정 불가"),
+             + tag("근거 필요" if rl["risk"] else "정상" if rl["past_max"] is not None else "판정 불가"),
              f"총합 효율 M-1 {fmt_eff(s['base_eff'])} → 모델 기대 {fmt_eff(s['model_eff'])}, 작년 같은 시기 효율 흐름 {fmt_pct(s['last_year'])}"
              + (" " + tag("주의") + " 시즌 하락을 반영하지 못했을 수 있습니다" if s["caution"] else "")]
     for i in m["media"]:
@@ -231,26 +242,26 @@ def criteria(cost_metric, outcome_metric):
     box = [("기준 1 — 성과 추세와 예산 방향",
             "최근 3개월 효율이 좋아지는 매체를 줄이거나, 나빠지는 매체를 늘리지 않았는지 판단합니다.",
             [f"M-1 {eff}이 직전 2개월 평균보다 10% 이상 높고 M-3보다 높으면 개선, 10% 이상 낮고 M-3보다 낮으면 악화, 그 밖은 보합입니다.",
-             "개선인데 상대 −5%p보다 더 줄이거나 악화인데 +5%p보다 더 늘리면 위험, 방향은 반대지만 ±5%p 이내면 주의입니다.",
+             "개선인데 상대 −5%p보다 더 줄이거나 악화인데 +5%p보다 더 늘리면 근거 필요, 방향은 반대지만 ±5%p 이내면 주의입니다.",
              "보합은 정상으로 두고 기준 2 · 3으로 봅니다. M-1 비중 3% 미만 매체는 참고로만 표시합니다."]),
            ("기준 2 — 과거 변동폭",
             "그 매체가 과거에 실제로 움직이던 폭보다 크게 늘리거나 줄이지 않았는지 판단합니다.",
             ["M-1 이전 12개월의 월간 상대 변화 절댓값(최대 11개, 3개 미만이면 판정 불가)으로 중앙값 · P90 · 최댓값을 구합니다.",
-             "과거 중앙값 이하이거나 ±15%p 이내면 정상, P90과 30%p 중 큰 값을 넘거나 과거 최댓값을 넘으면 위험, 그 사이는 주의입니다.",
-             "M-1에 쓴 매체를 0원으로 만들거나 새로 켜면 위험입니다. M-1 비중 3% 미만 매체는 비중 변화가 ±1%p 이내면 주의까지만 둡니다."]),
+             "과거 중앙값 이하이거나 ±15%p 이내면 정상, P90과 30%p 중 큰 값을 넘거나 과거 최댓값을 넘으면 근거 필요, 그 사이는 주의입니다.",
+             "M-1에 쓴 매체를 0원으로 만들거나 새로 켜면 근거 필요입니다. M-1 비중 3% 미만 매체는 비중 변화가 ±1%p 이내면 주의까지만 둡니다."]),
            ("기준 3 — 작년 같은 시기 흐름",
             "작년 같은 시기(전월 → 당월)의 집행 · 효율 흐름과 크게 어긋나지 않았는지 판단합니다.",
-            ["작년 효율이 15% 이상 떨어졌는데 상대 +10%p를 넘게 늘리거나, 15% 이상 올랐는데 −10%p를 넘게 줄이면 위험입니다.",
+            ["작년 효율이 15% 이상 떨어졌는데 상대 +10%p를 넘게 늘리거나, 15% 이상 올랐는데 −10%p를 넘게 줄이면 근거 필요입니다.",
              "작년 집행 흐름(상대)과 방향이 반대이고 차이가 20%p를 넘으면 주의입니다.",
              "작년에 없었거나 비중 3% 미만이던 매체는 판정 불가입니다."])]
-    return ("<section class='card'><div class='card-head'><h2>판정 기준</h2><div class='sub'>상대 변화 = 매체 증감률 − 총예산 증감률(%p). 비교 기준은 M-1(대상 달의 전월) 실집행입니다.</div></div><div class='card-body'><div class='crit'>"
+    return ("<section class='card'><div class='card-head'><h2>판정 기준</h2><div class='sub'>상대 변화 = 매체 증감률 − 총예산 증감률(%p). 비교 기준은 M-1(대상 달의 전월) 실집행입니다. 「근거 필요」는 업무 지침의 「위험」으로, 사람이 보고 근거를 확인할 만한 제안이라는 뜻입니다.</div></div><div class='card-body'><div class='crit'>"
             + "".join(f"<div><h3>{t}</h3><p class='desc'>{d}</p><ul>" + "".join(f"<li>{x}</li>" for x in items) + "</ul></div>"
                       for t, d, items in box)
             + "</div></div></section>")
 
 
 def medium_html(i, m):
-    """매체 하나의 섹션: 증감 숫자 한 줄, 기준 1 · 2 · 3 판정과 근거(기준 1 · 2는 그림), 위험 이유."""
+    """매체 하나의 섹션: 증감 숫자 한 줄, 기준 1 · 2 · 3 판정과 근거(기준 1 · 2는 그림), 근거 필요 이유."""
     e = html.escape
     head = f"<div class='m-head'><h3>{e(i['media'])}</h3>" + ("<span class='top'>상위 2</span>" if i["top2"] else "") + "</div>"
     diff = i["proposed_cost"] - i["base_cost"]
@@ -264,15 +275,16 @@ def medium_html(i, m):
     if i["fixed"]:
         return (f"<div class='medium fixed'>{head}{nums}"
                 f"<div class='sub'>{tag('판정 불가')} 정액제 매체라 판정하지 않고 증감만 보입니다.</div></div>")
-    blocks = (("c1", "기준 1 · 효율 추세와 예산 방향", judge_c1(i["c1"], m["base_month"], i["relative"])),
-              ("c2", "기준 2 · 과거 변동폭", judge_c2(i["c2"], i["relative"])),
-              ("c3", "기준 3 · 작년 같은 시기 흐름", judge_c3(i["c3"], m["target_month"], i["relative"])))
+    blocks = (("c1", "기준 1 · 효율 추세와 예산 방향", judge_c1(i["c1"], m["base_month"], i)),
+              ("c2", "기준 2 · 과거 변동폭", judge_c2(i["c2"], i)),
+              ("c3", "기준 3 · 작년 같은 시기 흐름", judge_c3(i["c3"], m["target_month"], i)))
     judge = "".join(f"<div><h4>{title} {tag(word)}</h4>{chart}<ul>" + "".join(f"<li>{e(x)}</li>" for x in lines) + "</ul></div>"
                     for _, title, (word, lines, chart) in blocks)
     reasons = ""
     if i["reasons"]:
         cls = "reasons explained" if i["explained"] else "reasons"
-        reasons = (f"<div class='{cls}'><b>위험 이유</b>"
+        title = "근거 필요 · 데이터로 설명됨" if i["explained"] else "근거 필요 · 설명되지 않음"
+        reasons = (f"<div class='{cls}'><b>{title}</b>"
                    + "".join(f"<div>{CRIT[k]}: {e(text)}</div>" for k, _, text in i["reasons"]) + "</div>")
     return f"<div class='medium'>{head}{nums}<div class='judge'>{judge}</div>{reasons}</div>"
 
