@@ -5,7 +5,7 @@
 
 - 기준 1 성과 추세와 예산 방향: 최근 3개월 효율 추세(개선 · 보합 · 악화)와 상대 변화(매체 증감률 − 총예산 증감률)
 - 기준 2 과거 변동폭: 상대 변화를 M-1 이전 12개월 월간 상대 변화의 중앙값 · P90 · 최댓값, 고정 기준 15% · 30%와 견준다
-- 기준 3 작년 동기 흐름: 작년 같은 시기(전월 → 당월)의 집행 · 효율 흐름과 올해 제안 흐름
+- 기준 3 전년 동월 흐름: 전년 동월(M-13 → M-12)의 집행 · 효율 흐름과 올해 제안 흐름
 기준 벗어남 판정마다 포화(get_media_mix_reward_curves) · 프로모션(list_promotions)으로 설명되는지 적는다. 정액제 매체는 판정에서 뺀다.
 대상 달의 실제 실적은 총예산과 참고용 「예측 vs 실제」 표에만 쓴다.
 
@@ -34,10 +34,10 @@ DIR = 0.05           # 기준 1: 상대 변화가 이보다 크면 추세와 어
 NORMAL = 0.15        # 기준 2: 이 안이면 정상
 LIMIT = 0.30         # 기준 2: 고정 기준
 MIN_HISTORY = 3      # 기준 2: 과거 월간 상대 변화가 이보다 적으면 판정 불가
-LY_EFF = 0.15        # 기준 3: 작년 효율 흐름 · 총합 효율 시즌 주의
+LY_EFF = 0.15        # 기준 3: 전년 동월 효율 흐름 · 총합 효율 시즌 주의
 LY_MOVE = 0.10       # 기준 3: 상대 증감
-LY_GAP = 0.20        # 기준 3: 작년 집행 흐름과의 차이
-SMALL = 0.03         # M-1(기준 3은 작년 전월) 비중이 이보다 작은 매체는 소액
+LY_GAP = 0.20        # 기준 3: 전년 동월 집행 흐름과의 차이
+SMALL = 0.03         # M-1(기준 3은 M-13) 비중이 이보다 작은 매체는 소액
 SMALL_SHIFT = 0.01   # 기준 2: 소액 매체 비중 변화가 이 안이면 주의까지만
 FIXED_RE = re.compile(r"(?<![a-z])brs(?![a-z])")   # 정액제 매체(네이버 브랜드검색). 계획의 fixed_media도 정액제로 본다
 MAX_SPAN_DAYS = 730  # get_ad_performance month grain 상한
@@ -408,7 +408,7 @@ def _swing(h, base, m, cb, pr, r, small, share_shift):
 
 
 def _season(h, target, m, r):
-    """기준 3: 작년 같은 시기(LY_M-1 → LY_M)의 집행 · 효율 흐름과 올해 제안 흐름."""
+    """기준 3: 전년 동월(M-13 → M-12)의 집행 · 효율 흐름과 올해 제안 흐름."""
     ly, ly1 = shift(target, -12), shift(target, -13)
     if r is None or not h.cost(ly1, m) or not h.cost(ly, m) or h.share(ly1, m) < SMALL:
         return {"verdict": "판정 불가"}
@@ -474,7 +474,7 @@ def _reasons(item, base, target, curve, promos, have_curves, days):
             what = f"{past} {now}"
         else:
             ly = f"{label(shift(target, -13))} → {label(shift(target, -12))}"
-            what = (f"작년 같은 시기({ly})에는 이 매체 효율이 {fmt_share(abs(c['eff']))} "
+            what = (f"전년 동월({ly})에는 이 매체 효율이 {fmt_share(abs(c['eff']))} "
                     f"{'올랐습니다' if c['eff'] > 0 else '떨어졌습니다'}. {_moved(g, tc)}")
         why = None
         if key == "c1" and c["trend"] == "개선" and promos_in(promos, base):
@@ -482,7 +482,7 @@ def _reasons(item, base, target, curve, promos, have_curves, days):
         if key == "c3" and promos is not None:
             ly = (bool(promos_in(promos, shift(target, -13))), bool(promos_in(promos, shift(target, -12))))
             if ly != (bool(promos_in(promos, base)), bool(promos_in(promos, target))):
-                why = "프로모션 시기가 작년과 달라 작년과 다르게 움직일 수 있습니다."
+                why = "프로모션 시기가 전년 동월과 달라 그때와 다르게 움직일 수 있습니다."
         notes, sat = [], None
         if why is None and cut:
             top, x = _peak(curve), item["proposed_cost"] / days

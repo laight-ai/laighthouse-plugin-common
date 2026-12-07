@@ -139,18 +139,18 @@ def judge_c2(c, i):
 
 def judge_c3(c, target, i):
     if c["verdict"] == "판정 불가":
-        return "판정 불가", ["작년 같은 시기에 집행이 없거나 비중이 3% 미만이라 판정하지 않았습니다."], ""
-    groups = [(f"작년: {label(shift(target, -13))} 실집행 → {label(shift(target, -12))} 실집행",
+        return "판정 불가", ["전년 동월(M-13 → M-12)에 집행이 없거나 비중이 3% 미만이라 판정하지 않았습니다."], ""
+    groups = [(f"전년 동월: {label(shift(target, -13))} 실집행 → {label(shift(target, -12))} 실집행",
                [("이 매체 집행", c["spend"], "#2f6fde"), ("총예산", c["spend"] - c["relative"], "#9aa3ad"),
                 ("이 매체 효율", c["eff"], "#2f6fde")]),
               (f"올해: {label(shift(target, -1))} 실집행 → {label(target)} 예산안",
                [("이 매체 예산", i["change"], "#2f6fde"), ("총예산", i["change"] - i["relative"], "#9aa3ad")])]
     return c["verdict"], [C3_NOTE[c["verdict"]](c)], change_bars(groups)
 
-C3_NOTE = {"기준 벗어남": lambda c: ("작년 효율이 15% 이상 떨어졌는데 총예산 증감률보다 10%p 넘게 높게 잡았습니다." if c["eff"] < 0
-                                 else "작년 효율이 15% 이상 올랐는데 총예산 증감률보다 10%p 넘게 낮게 잡았습니다."),
-           "주의": lambda c: "작년 집행 흐름과 방향이 반대이고, 둘의 차이가 20%p를 넘습니다.",
-           "정상": lambda c: "작년 흐름과 크게 어긋나지 않습니다."}
+C3_NOTE = {"기준 벗어남": lambda c: ("전년 동월 효율이 15% 이상 떨어졌는데 총예산 증감률보다 10%p 넘게 높게 잡았습니다." if c["eff"] < 0
+                                 else "전년 동월 효율이 15% 이상 올랐는데 총예산 증감률보다 10%p 넘게 낮게 잡았습니다."),
+           "주의": lambda c: "전년 동월 집행 흐름과 방향이 반대이고, 둘의 차이가 20%p를 넘습니다.",
+           "정상": lambda c: "전년 동월 흐름과 크게 어긋나지 않습니다."}
 
 
 def change_bars(groups, fmt=fmt_pct, label="증감률 비교", zero_left=False):
@@ -265,7 +265,7 @@ def month_notes(m):
     rl, s = m["realloc"], m["season"]
     notes = [f"재배분 비율 {fmt_share(rl['value'])}(과거 12개월 최댓값 {'–' if rl['past_max'] is None else fmt_share(rl['past_max'])}) "
              + meter(rl["value"], rl["past_max"]) + tag("기준 벗어남" if rl["risk"] else "정상" if rl["past_max"] is not None else "판정 불가"),
-             f"총합 효율 M-1 {fmt_eff(s['base_eff'])} → 모델 기대 {fmt_eff(s['model_eff'])}, 작년 같은 시기 효율 흐름 {fmt_pct(s['last_year'])}"
+             f"총합 효율 M-1 {fmt_eff(s['base_eff'])} → 모델 기대 {fmt_eff(s['model_eff'])}, 전년 동월 효율 흐름 {fmt_pct(s['last_year'])}"
              + (" " + tag("주의") + " 시즌 하락을 반영하지 못했을 수 있습니다" if s["caution"] else "")]
     for i in m["media"]:
         if i["fixed"]:
@@ -277,7 +277,7 @@ def month_notes(m):
         notes.append("프로모션: 일정을 확인하지 못했습니다.")
     else:
         found = [f"{label(k)} {', '.join(v)}" for k, v in p.items() if v]
-        notes.append("자사 프로모션: " + (e(" · ".join(found)) if found else "작년 같은 시기와 M-1 · 대상 달 모두 없음"))
+        notes.append("자사 프로모션: " + (e(" · ".join(found)) if found else "전년 동월과 M-1 · 대상 달 모두 없음"))
     if m["warnings"]:
         notes.append("모델 경고: " + e(" / ".join(m["warnings"])))
     return "<ul>" + "".join(f"<li>{n}</li>" for n in notes) + "</ul>"
@@ -296,11 +296,11 @@ def criteria(cost_metric, outcome_metric):
             ["M-1 이전 12개월의 월간 상대 변화 절댓값(최대 11개, 3개 미만이면 판정 불가)으로 중앙값 · P90 · 최댓값을 구합니다.",
              "과거 중앙값 이하이거나 ±15%p 이내면 정상, P90과 30%p 중 큰 값을 넘거나 과거 최댓값을 넘으면 기준 벗어남, 그 사이는 주의입니다.",
              "M-1에 쓴 매체를 0원으로 만들거나 새로 켜면 기준 벗어남입니다. M-1 비중 3% 미만 매체는 비중 변화가 ±1%p 이내면 주의까지만 둡니다."]),
-           ("기준 3 — 작년 같은 시기 흐름",
-            "작년 같은 시기(전월 → 당월)의 집행 · 효율 흐름과 크게 어긋나지 않았는지 판단합니다.",
-            ["작년 효율이 15% 이상 떨어졌는데 상대 +10%p를 넘게 늘리거나, 15% 이상 올랐는데 −10%p를 넘게 줄이면 기준 벗어남입니다.",
-             "작년 집행 흐름(상대)과 방향이 반대이고 차이가 20%p를 넘으면 주의입니다.",
-             "작년에 없었거나 비중 3% 미만이던 매체는 판정 불가입니다."])]
+           ("기준 3 — 전년 동월 흐름",
+            "전년 동월(M-13 → M-12)의 집행 · 효율 흐름과 크게 어긋나지 않았는지 판단합니다.",
+            ["전년 동월 효율이 15% 이상 떨어졌는데 상대 +10%p를 넘게 늘리거나, 15% 이상 올랐는데 −10%p를 넘게 줄이면 기준 벗어남입니다.",
+             "전년 동월 집행 흐름(상대)과 방향이 반대이고 차이가 20%p를 넘으면 주의입니다.",
+             "전년 동월에 없었거나 비중 3% 미만이던 매체는 판정 불가입니다."])]
     return ("<section class='card'><div class='card-head'><h2>판정 기준</h2><div class='sub'>상대 변화 = 매체 증감률 − 총예산 증감률(%p). 비교 기준은 M-1(대상 달의 전월) 실집행입니다. 「기준 벗어남」은 업무 지침의 「위험」으로, 지침의 선을 넘었다는 뜻이고, 그다음 포화 · 프로모션으로 설명되는지 적습니다.</div></div><div class='card-body'><div class='crit'>"
             + "".join(f"<div><h3>{t}</h3><p class='desc'>{d}</p><ul>" + "".join(f"<li>{x}</li>" for x in items) + "</ul></div>"
                       for t, d, items in box)
@@ -324,7 +324,7 @@ def medium_html(i, m):
                 f"<div class='sub'>{tag('판정 불가')} 정액제 매체라 판정하지 않고 증감만 보입니다.</div></div>")
     blocks = (("c1", "기준 1 · 효율 추세와 예산 방향", judge_c1(i["c1"], m["base_month"])),
               ("c2", "기준 2 · 과거 변동폭", judge_c2(i["c2"], i)),
-              ("c3", "기준 3 · 작년 같은 시기 흐름", judge_c3(i["c3"], m["target_month"], i)))
+              ("c3", "기준 3 · 전년 동월 흐름", judge_c3(i["c3"], m["target_month"], i)))
     drawn, cells = False, []
     for key, title, (word, lines, chart) in blocks:
         found = i["explain"].get(key)

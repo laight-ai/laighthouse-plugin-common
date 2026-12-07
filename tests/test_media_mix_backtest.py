@@ -225,7 +225,7 @@ def test_report_puts_fixed_media_last_and_marks_changes_with_arrows():
     assert a.count("aria-label='효율 곡선과 제안 하루 평균'") == 1
     # 기준 3 막대: 묶음마다 무엇과 무엇을 견준 증감률인지 적는다. 작년 A 집행 · 총예산 · 효율 모두 0%, 예산안 A −20%, 총예산 0%
     assert "<title>올해: 2026년 9월 실집행 → 2026년 10월 예산안 · 이 매체 예산 -20.0%</title>" in a
-    assert ">작년: 2025년 9월 실집행 → 2025년 10월 실집행</text>" in a and "<title>작년: 2025년 9월 실집행 → 2025년 10월 실집행 · 이 매체 효율 0.0%</title>" in a
+    assert ">전년 동월: 2025년 9월 실집행 → 2025년 10월 실집행</text>" in a and "<title>전년 동월: 2025년 9월 실집행 → 2025년 10월 실집행 · 이 매체 효율 0.0%</title>" in a
     assert "<li>이번 제안" not in page   # 증감률은 매체 머리의 숫자 표에 있다
     # 기준 1 그림: 2026-07 · 08 · 09 효율 2.00 · 2.00 · 2.60, 보합 범위는 평균 2.0의 ±10%(1.80 ~ 2.20)
     assert "<title>보합 범위: 1.80 ~ 2.20</title>" in a and "<title>2026년 9월 효율 2.60</title>" in a
@@ -254,7 +254,7 @@ def test_swing_chart_bands_match_the_verdict_lines():
     assert "<title>정상: 0.0%p ~ 15.0%p</title>" in sec and "<title>주의: 15.0%p ~ 40.0%p</title>" in sec
     assert "<title>기준 벗어남: 40.0%p 초과</title>" in sec   # 기준 벗어남에는 상한이 없다
     assert "이번 제안 35.0%p" in sec and "중앙값 10.0%p" in sec and "최댓값 50.0%p</text>" in sec
-    c2 = sec[sec.index("기준 2 · 과거 변동폭"):sec.index("기준 3 · 작년 같은 시기 흐름")]
+    c2 = sec[sec.index("기준 2 · 과거 변동폭"):sec.index("기준 3 · 전년 동월 흐름")]
     assert c2.count("<circle") == 11 and "범위 밖" not in sec   # 과거 값마다 점 하나
 
 
@@ -294,7 +294,7 @@ def test_guideline_verdicts_and_reasons():
     # B도 곡선은 포화지만 늘린 매체라 포화로 설명되지 않는다
     assert all(t.endswith("데이터(포화 · 프로모션)로는 설명되지 않습니다.") for t in why["B"]) and not rows["B"]["explained"]
     assert "효율 곡선상 평균 효율은 하루 ₩1,000,000에서 가장 높은데, 제안한 하루 평균 ₩387,097은 그보다 적어 포화 구간이 아닙니다." in why["C"][0]
-    assert why["C"][1].endswith("프로모션 시기가 작년과 달라 작년과 다르게 움직일 수 있습니다.")
+    assert why["C"][1].endswith("프로모션 시기가 전년 동월과 달라 그때와 다르게 움직일 수 있습니다.")
     assert not rows["C"]["explained"]   # 기준 3은 설명되지만 기준 2가 남는다
     assert why["D"] == ["M-1에 쓰지 않은 매체에 ₩5,000,000을 새로 배정했습니다. 데이터(포화 · 프로모션)로는 설명되지 않습니다."]
 
