@@ -366,8 +366,8 @@ def _trend(h, base, m, r, small):
         res["trend"] = "보합"
     if r is None:
         res["verdict"] = "판정 불가"
-    elif res["trend"] == "보합":
-        res["verdict"] = "해당 없음"
+    elif res["trend"] == "보합":   # 지침: 보합은 기준 2 · 3으로만 본다 — 기준 1로는 주의 · 위험을 내지 않는다
+        res["verdict"] = "정상"
     else:
         against = r < -DIR if res["trend"] == "개선" else r > DIR
         res["verdict"] = "위험" if against else "주의" if abs(r) <= DIR else "정상"

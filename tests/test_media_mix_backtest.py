@@ -265,8 +265,8 @@ def test_guideline_verdicts_and_reasons():
     assert v["A"] == ("위험", "위험", "정상")
     # B: 악화인데 +20%p → 위험 · 위험. 작년 상대 변화가 0이라 방향이 없어 기준 3은 정상
     assert v["B"] == ("위험", "위험", "정상")
-    # C: 보합이라 기준 1은 보지 않는다. 작년 효율 +50%인데 −20%p(−10%p 초과)라 기준 3 위험
-    assert v["C"] == ("해당 없음", "위험", "위험")
+    # C: 보합이라 기준 1은 정상(방향을 따지지 않는다). 작년 효율 +50%인데 −20%p(−10%p 초과)라 기준 3 위험
+    assert v["C"] == ("정상", "위험", "위험")
     # D: 기준월에 없던 매체를 새로 켰다
     assert v["D"] == ("판정 불가", "위험", "판정 불가") and rows["D"]["c2"]["kind"] == "new"
     assert abs(rows["A"]["relative"] + 0.2) < 1e-9
@@ -317,7 +317,7 @@ def test_improving_needs_the_base_month_above_three_months_ago():
     data = guide_data()
     data["B"].update({"2026-07": [30e6, 90e6], "2026-08": [30e6, 30e6], "2026-09": [30e6, 75e6]})
     rows = {i["media"]: i for i in b.judge_month("2026-10", guide_plan(PROPOSAL), data, CURVES, [])["media"]}
-    assert (rows["B"]["c1"]["trend"], rows["B"]["c1"]["verdict"]) == ("보합", "해당 없음")
+    assert (rows["B"]["c1"]["trend"], rows["B"]["c1"]["verdict"]) == ("보합", "정상")
 
 
 def swing_data():
