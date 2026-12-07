@@ -226,6 +226,7 @@ def test_swing_chart_bands_match_the_verdict_lines():
     sec = sec[:sec.index("class='medium")]
     # 중앙값 10% · P90 40% · 최댓값 50%: 정상은 max(중앙값, 15%)까지, 위험은 min(max(P90, 30%), 최댓값)부터
     assert "<title>정상: 0.0%p ~ 15.0%p</title>" in sec and "<title>주의: 15.0%p ~ 40.0%p</title>" in sec
+    assert "<title>위험: 40.0%p 초과</title>" in sec   # 위험에는 상한이 없다
     assert "이번 제안 35.0%p" in sec and "중앙값 10.0%p" in sec and "최댓값 50.0%p</text>" in sec
     assert sec.count("<circle") == 11 and "범위 밖" not in sec
 

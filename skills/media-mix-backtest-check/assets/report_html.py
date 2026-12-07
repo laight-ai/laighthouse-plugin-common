@@ -9,7 +9,7 @@ CSS = """body{margin:0;background:#f5f6f8;color:#262c34;font:14px/1.55 'Pretenda
 .sub{color:#6b7683;font-size:12px}.note{background:#fff8e6;border:1px solid #f3d58a;border-radius:10px;padding:12px 16px;margin:16px 0}
 .note li,.card li{margin:2px 0}
 .card{background:#fff;border:1px solid #e6e8ec;border-radius:12px}.up{color:#d92d20}.down{color:#1f6feb}
-.crit{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}.crit>div{background:#fafbfc;border:1px solid #eef0f3;border-radius:10px;padding:12px 14px}
+.crit{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:12px}.crit>div{background:#fafbfc;border:1px solid #eef0f3;border-radius:10px;padding:12px 14px}
 h3{margin:0 0 4px;font-size:14px}.crit .desc{margin:0 0 6px;font-weight:600;color:#3a4450}.crit ul{margin:0;padding-left:18px;color:#4f5a66;font-size:13px}
 .analysis{background:#f3f7ff;border:1px solid #d6e3fb;border-radius:10px;padding:12px 16px;margin:4px 0 10px}.analysis p{margin:4px 0}.analysis ul{margin:4px 0;padding-left:18px}
 .card{margin-top:20px}.card-head{padding:14px 20px;border-bottom:1px solid #e6e8ec}.card-body{padding:10px 20px}.wrap{overflow-x:auto}
@@ -21,7 +21,7 @@ td{border-bottom:1px solid #eef0f3;padding:7px 10px;vertical-align:top}.num{text
 .medium{border-top:1px solid #e6e8ec;padding:16px 20px}.medium.fixed{background:#fafbfc}
 .m-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-bottom:8px}.m-head h3{margin:0;font-size:15px}.m-head .v{font-size:12px;color:#4f5a66}
 .nums{width:auto;margin-bottom:10px}.nums td,.nums th{padding:4px 24px 4px 0;border:0;background:none;text-align:left}
-.judge{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px}.judge>div{background:#fafbfc;border:1px solid #eef0f3;border-radius:10px;padding:10px 14px}
+.judge{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:12px}.judge>div{background:#fafbfc;border:1px solid #eef0f3;border-radius:10px;padding:10px 14px}
 .judge h4{margin:0 0 6px;font-size:13px;display:flex;gap:6px;align-items:center}.judge ul{margin:0;padding-left:18px;font-size:13px;color:#3a4450}
 .chart{display:block;width:100%;max-width:420px;height:auto;margin:4px 0 2px}.legend{font-size:11px;color:#5b6570;display:flex;flex-wrap:wrap;gap:4px 12px;margin-bottom:6px}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
@@ -121,7 +121,7 @@ def swing_chart(c, a):
     for lo, hi_, word in ((0, normal, "정상"), (normal, risk, "주의"), (risk, xmax, "위험")):
         if hi_ > lo:
             out.append(f"<rect x='{x(lo):.1f}' y='46' width='{x(hi_) - x(lo):.1f}' height='26' fill='{ZONE[word]}'>"
-                       f"<title>{word}: {pp(lo)} ~ {pp(hi_)}</title></rect>")
+                       f"<title>{word}: {pp(lo) + ' 초과' if word == '위험' else f'{pp(lo)} ~ {pp(hi_)}'}</title></rect>")
     for v in (NORMAL, LIMIT):
         out.append(f"<line x1='{x(v):.1f}' x2='{x(v):.1f}' y1='46' y2='72' stroke='#9aa3ad' stroke-dasharray='3 3'/>")
     for row, (v, name) in enumerate(((med, "중앙값"), (hi, "P90"), (top, "최댓값"))):
@@ -147,10 +147,10 @@ def swing_chart(c, a):
         if all(abs(x(v) - s_) >= 40 for s_ in shown):
             shown.append(x(v))
             anchor = "start" if v == 0 else "end" if v == xmax else "middle"
-            out.append(f"<text x='{x(v):.1f}' y='112' font-size='10' fill='#6b7683' text-anchor='{anchor}'>{round(v * 100)}%</text>")
+            out.append(f"<text x='{x(v):.1f}' y='112' font-size='10' fill='#6b7683' text-anchor='{anchor}'>{round(v * 100)}%p</text>")
     out.append("</svg><div class='legend'>"
                + "".join(f"<span><i style='background:{ZONE[k]}'></i>{k}</span>" for k in ZONE)
-               + "<span>● 과거 월간 상대 변화(크기)</span><span>▲ 이번 제안</span><span>점선 15% · 30% 고정 기준</span></div>")
+               + "<span>● 과거 월간 상대 변화(크기)</span><span>▲ 이번 제안</span><span>점선 15%p · 30%p 고정 기준</span></div>")
     return "".join(out)
 
 
@@ -228,12 +228,12 @@ def medium_html(i, m):
         badges = tag("판정 제외")
     else:
         badges = "".join(f"<span class='v'>{CRIT[k]} {tag(i[k]['verdict'])}</span>" for k in ("c1", "c2", "c3"))
-    nums = ("<table class='nums'><thead><tr><th class='num'>M-1 실집행</th><th class='num'>예산안 제안</th><th class='num'>증감률</th>"
+    nums = ("<div class='wrap'><table class='nums'><thead><tr><th class='num'>M-1 실집행</th><th class='num'>예산안 제안</th><th class='num'>증감률</th>"
             "<th class='num'>상대 변화</th><th class='num'>비중 변화</th></tr></thead><tbody><tr>"
             f"<td class='num'>{fmt_won(i['base_cost'])}</td><td class='num'>{fmt_won(i['proposed_cost'])}</td>"
             f"<td class='num'>{signed(fmt_pct(i['change']))}</td><td class='num'>{signed(fmt_pp(i['relative']))}</td>"
             f"<td class='num'>{fmt_share(i['share_base'])} → {fmt_share(i['share_proposed'])} "
-            f"({signed(fmt_pp(i['share_proposed'] - i['share_base']))})</td></tr></tbody></table>")
+            f"({signed(fmt_pp(i['share_proposed'] - i['share_base']))})</td></tr></tbody></table></div>")
     head = f"<div class='m-head'>{name}{badges}</div>"
     if fixed:
         return (f"<div class='medium fixed'>{head}{nums}"
