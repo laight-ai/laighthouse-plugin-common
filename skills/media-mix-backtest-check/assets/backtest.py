@@ -438,7 +438,8 @@ def _moved(g, tc):
 
 
 def _reasons(item, base, target, curve, promos, have_curves, days):
-    """기준 벗어남 판정마다 (기준, 데이터로 설명되는가, 이유 문장)의 목록과, 기준별 (설명되는가, 설명 · 확인한 것만 적은 문장).
+    """기준 벗어남 판정마다 (기준, 데이터로 설명되는가, 이유 문장)의 목록과, 기준별 (설명되는가, 설명 · 확인한 것만 적은 문장,
+    포화를 확인했으면 그림용 효율 곡선 · 정점 · 제안 · M-1 하루 평균).
     참작하는 이유는 지침대로 포화와 프로모션(일회성)뿐이다."""
     out, explain = [], {}
     r, g = item["relative"], item["change"]
@@ -475,10 +476,14 @@ def _reasons(item, base, target, curve, promos, have_curves, days):
             ly = (bool(promos_in(promos, shift(target, -13))), bool(promos_in(promos, shift(target, -12))))
             if ly != (bool(promos_in(promos, base)), bool(promos_in(promos, target))):
                 why = "프로모션 시기가 작년과 달라 작년과 다르게 움직일 수 있습니다."
-        notes = []
+        notes, sat = [], None
         if why is None and cut:
             top, x = _peak(curve), item["proposed_cost"] / days
             peak, falls = top or (None, False)
+            if top is not None:   # 보고서 그림용: 효율 곡선과 정점 · 제안 · M-1 하루 평균
+                sat = {"points": [(c_, m_) for c_, m_ in zip(curve["cost"], curve["mean"]) if isinstance(m_, (int, float))],
+                       "peak": peak, "falls": falls, "proposed": x,
+                       "base": item["base_cost"] / ((last_day(base) - first_day(base)).days + 1)}
             if top is None:
                 notes.append("효율 곡선이 없어 포화인지 확인하지 못했습니다." if have_curves else "효율 곡선을 받지 못해 포화인지 확인하지 못했습니다.")
             elif not falls:
@@ -495,7 +500,7 @@ def _reasons(item, base, target, curve, promos, have_curves, days):
             notes.append("프로모션 일정을 확인하지 못했습니다.")
         tail = why if why else " ".join(notes + ["데이터(포화 · 프로모션)로는 설명되지 않습니다."])
         out.append((key, why is not None, f"{what} {tail}"))
-        explain[key] = (why is not None, why or " ".join(notes))
+        explain[key] = (why is not None, why or " ".join(notes), sat)
     return out, explain
 
 

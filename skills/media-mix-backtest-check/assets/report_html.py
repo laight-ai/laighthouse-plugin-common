@@ -137,19 +137,44 @@ def judge_c2(c, i):
     return c["verdict"], lines, swing_chart(c, abs(r))
 
 
-def judge_c3(c, target):
+def judge_c3(c, target, i):
     if c["verdict"] == "판정 불가":
         return "판정 불가", ["작년 같은 시기에 집행이 없거나 비중이 3% 미만이라 판정하지 않았습니다."], ""
     ly = f"{label(shift(target, -13))} → {label(shift(target, -12))}"
-    ly_total = c["spend"] - c["relative"]
-    return c["verdict"], [f"작년 {ly}: 이 매체 집행 {fmt_pct(c['spend'])} · 총예산 {fmt_pct(ly_total)} → 차이 {fmt_pp(c['relative'])}",
-                          f"작년 {ly}: 이 매체 효율 {fmt_pct(c['eff'])}", C3_NOTE[c["verdict"]](c)], ""
+    rows = [("작년 · 이 매체 집행", c["spend"], "#2f6fde"), ("작년 · 총예산", c["spend"] - c["relative"], "#9aa3ad"),
+            ("작년 · 이 매체 효율", c["eff"], "#2f6fde"),
+            ("예산안 · 이 매체", i["change"], "#2f6fde"), ("예산안 · 총예산", i["change"] - i["relative"], "#9aa3ad")]
+    return c["verdict"], [f"작년은 {ly}의 증감률입니다.", C3_NOTE[c["verdict"]](c)], change_bars([r for r in rows if r[1] is not None])
 
 
 C3_NOTE = {"기준 벗어남": lambda c: ("작년 효율이 15% 이상 떨어졌는데 총예산 증감률보다 10%p 넘게 높게 잡았습니다." if c["eff"] < 0
                                  else "작년 효율이 15% 이상 올랐는데 총예산 증감률보다 10%p 넘게 낮게 잡았습니다."),
            "주의": lambda c: "작년 집행 흐름과 방향이 반대이고, 둘의 차이가 20%p를 넘습니다.",
            "정상": lambda c: "작년 흐름과 크게 어긋나지 않습니다."}
+
+
+def change_bars(rows):
+    """증감률 막대(0을 가운데 두고 +는 오른쪽 · −는 왼쪽). rows: [(이름, 증감률, 색)]."""
+    lim = max([abs(v) for _, v, _ in rows] + [0.1]) * 1.15
+    lx, mid, half, h = 150, 290, 80, 22
+
+    def w(v):
+        return half * min(abs(v), lim) / lim
+
+    out = [f"<svg class='chart' viewBox='0 0 420 {len(rows) * h + 8}' role='img' aria-label='증감률 비교'>",
+           f"<line x1='{mid}' x2='{mid}' y1='0' y2='{len(rows) * h}' stroke='#c9ced6'/>"]
+    for k, (name, v, color) in enumerate(rows):
+        yy = k * h + 4
+        if k == 3:   # 작년 · 올해 사이 구분선
+            out.append(f"<line x1='0' x2='420' y1='{yy - 3}' y2='{yy - 3}' stroke='#eef0f3'/>")
+        x = mid if v >= 0 else mid - w(v)
+        out.append(f"<text x='{lx - 6}' y='{yy + 12}' font-size='11' fill='#3a4450' text-anchor='end'>{html.escape(name)}</text>"
+                   f"<rect x='{x:.1f}' y='{yy + 2}' width='{max(w(v), 1):.1f}' height='13' rx='2' fill='{color}'>"
+                   f"<title>{html.escape(name)} {fmt_pct(v)}</title></rect>"
+                   f"<text x='{(mid + w(v) + 4) if v >= 0 else (mid - w(v) - 4):.1f}' y='{yy + 12}' font-size='11' fill='#262c34'"
+                   f" text-anchor='{'start' if v >= 0 else 'end'}'>{fmt_pct(v)}</text>")
+    out.append("</svg>")
+    return "".join(out)
 
 
 ZONE = {"정상": "#e3f4ec", "주의": "#fdeccc", "기준 벗어남": "#f9dada"}
@@ -219,11 +244,23 @@ def analysis_html(text):
     return "<div class='analysis'><h3>분석</h3>" + "".join(out) + "</div>"
 
 
+def meter(value, line):
+    """작은 막대: 값(채움)과 기준선(세로 눈금)."""
+    if line is None:
+        return ""
+    top = max(value, line) * 1.1 or 1
+    return (f"<svg width='140' height='12' style='vertical-align:-1px;margin:0 6px' role='img' aria-label='재배분 비율과 과거 최댓값'>"
+            f"<rect x='0' y='3' width='140' height='6' rx='3' fill='#eef0f3'/>"
+            f"<rect x='0' y='3' width='{140 * value / top:.1f}' height='6' rx='3' fill='#2f6fde'><title>이번 {fmt_share(value)}</title></rect>"
+            f"<line x1='{140 * line / top:.1f}' x2='{140 * line / top:.1f}' y1='0' y2='12' stroke='#262c34' stroke-width='2'>"
+            f"<title>과거 12개월 최댓값 {fmt_share(line)}</title></line></svg>")
+
+
 def month_notes(m):
     e = html.escape
     rl, s = m["realloc"], m["season"]
     notes = [f"재배분 비율 {fmt_share(rl['value'])}(과거 12개월 최댓값 {'–' if rl['past_max'] is None else fmt_share(rl['past_max'])}) "
-             + tag("기준 벗어남" if rl["risk"] else "정상" if rl["past_max"] is not None else "판정 불가"),
+             + meter(rl["value"], rl["past_max"]) + tag("기준 벗어남" if rl["risk"] else "정상" if rl["past_max"] is not None else "판정 불가"),
              f"총합 효율 M-1 {fmt_eff(s['base_eff'])} → 모델 기대 {fmt_eff(s['model_eff'])}, 작년 같은 시기 효율 흐름 {fmt_pct(s['last_year'])}"
              + (" " + tag("주의") + " 시즌 하락을 반영하지 못했을 수 있습니다" if s["caution"] else "")]
     for i in m["media"]:
@@ -283,22 +320,68 @@ def medium_html(i, m):
                 f"<div class='sub'>{tag('판정 불가')} 정액제 매체라 판정하지 않고 증감만 보입니다.</div></div>")
     blocks = (("c1", "기준 1 · 효율 추세와 예산 방향", judge_c1(i["c1"], m["base_month"])),
               ("c2", "기준 2 · 과거 변동폭", judge_c2(i["c2"], i)),
-              ("c3", "기준 3 · 작년 같은 시기 흐름", judge_c3(i["c3"], m["target_month"])))
-    judge = "".join(f"<div><h4>{title} {tag(word)}</h4>{chart}<ul>" + "".join(f"<li>{e(x)}</li>" for x in lines) + "</ul>"
-                    + explain_html(i["explain"].get(key)) + "</div>"
-                    for key, title, (word, lines, chart) in blocks)
+              ("c3", "기준 3 · 작년 같은 시기 흐름", judge_c3(i["c3"], m["target_month"], i)))
+    drawn, cells = False, []
+    for key, title, (word, lines, chart) in blocks:
+        found = i["explain"].get(key)
+        cells.append(f"<div><h4>{title} {tag(word)}</h4>{chart}<ul>" + "".join(f"<li>{e(x)}</li>" for x in lines) + "</ul>"
+                     + explain_html(found, not drawn) + "</div>")
+        drawn = drawn or bool(found and found[2])   # 같은 매체의 효율 곡선은 한 번만 그린다
+    judge = "".join(cells)
     return f"<div class='medium'>{head}{nums}<div class='judge'>{judge}</div></div>"
 
 
-def explain_html(found):
-    """기준 벗어남인 기준 칸 아래: 포화 · 프로모션으로 설명되는지."""
+def explain_html(found, draw):
+    """기준 벗어남인 기준 칸 아래: 포화 · 프로모션으로 설명되는지. 포화를 확인했으면 효율 곡선 그림을 붙인다(draw가 거짓이면 앞 칸을 가리킨다)."""
     if found is None:
         return ""
-    ok, text = found
+    ok, text, sat = found
+    chart = "" if not sat else saturation_chart(sat) if draw else "<div class='sub'>효율 곡선 그림은 앞 칸에 있습니다.</div>"
     if ok:
-        return f"<div class='reasons explained'><b>데이터로 설명됨</b> {html.escape(text)}</div>"
+        return f"<div class='reasons explained'><b>데이터로 설명됨</b> {html.escape(text)}{chart}</div>"
     return ("<div class='reasons'><b>설명되지 않음</b> "
-            + html.escape(" ".join(x for x in (text, "포화 · 프로모션으로 설명할 근거를 찾지 못했습니다.") if x)) + "</div>")
+            + html.escape(" ".join(x for x in (text, "포화 · 프로모션으로 설명할 근거를 찾지 못했습니다.") if x)) + chart + "</div>")
+
+
+def saturation_chart(sat):
+    """효율 곡선(하루 비용 → 평균 효율)에 정점 · 포화 구간 · 제안 하루 평균 · M-1 하루 평균을 표시한다."""
+    pts, peak, falls = sat["points"], sat["peak"], sat["falls"]
+    xmax = max(c for c, _ in pts) or 1
+    ymax = max(m for _, m in pts) * 1.15 or 1
+    x0, x1, top, base_y = 12, 408, 26, 112
+
+    def x(v):
+        return x0 + (x1 - x0) * min(max(v, 0), xmax) / xmax
+
+    def y(v):
+        return base_y - (base_y - top) * max(v, 0) / ymax
+
+    out = ["<svg class='chart' viewBox='0 0 420 160' role='img' aria-label='효율 곡선과 제안 하루 평균'>"]
+    if falls:
+        out.append(f"<rect x='{x(peak):.1f}' y='{top}' width='{x1 - x(peak):.1f}' height='{base_y - top}' fill='#f1f2f4'>"
+                   f"<title>포화 구간: 하루 {fmt_won(peak)}보다 많이 쓰면 평균 효율이 내려갑니다</title></rect>"
+                   f"<text x='{x1 - 4}' y='{top + 12}' font-size='10' fill='#6b7683' text-anchor='end'>포화 구간</text>")
+    out.append(f"<line x1='{x0}' x2='{x1}' y1='{base_y}' y2='{base_y}' stroke='#c9ced6'/>")
+    out.append("<polyline fill='none' stroke='#2f6fde' stroke-width='2' points='"
+               + " ".join(f"{x(c):.1f},{y(m):.1f}" for c, m in pts) + "'/>")
+    pm = max(m for c, m in pts if c == peak) if any(c == peak for c, _ in pts) else None
+    if pm is not None:
+        anchor = "start" if x(peak) < 80 else "end" if x(peak) > 340 else "middle"
+        out.append(f"<circle cx='{x(peak):.1f}' cy='{y(pm):.1f}' r='4.5' fill='#2f6fde' stroke='#fff' stroke-width='2'>"
+                   f"<title>평균 효율 정점: 하루 {fmt_won(peak)}, 효율 {fmt_eff(pm)}</title></circle>"
+                   f"<text x='{x(peak):.1f}' y='{y(pm) - 9:.1f}' font-size='10' fill='#262c34' text-anchor='{anchor}'>"
+                   f"정점 하루 {fmt_won(peak)}</text>")
+    for v, name, row, dash in ((sat["proposed"], "제안", 0, ""), (sat["base"], "M-1", 1, " stroke-dasharray='4 3'")):
+        px = x(v)
+        anchor = "start" if px < 80 else "end" if px > 340 else "middle"
+        out.append(f"<line x1='{px:.1f}' x2='{px:.1f}' y1='{top}' y2='{base_y}' stroke='{'#262c34' if not dash else '#6b7683'}'"
+                   f" stroke-width='{2 if not dash else 1.5}'{dash}><title>{name} 하루 평균 {fmt_won(v)}</title></line>"
+                   f"<text x='{px:.1f}' y='{base_y + 14 + row * 13}' font-size='10' font-weight='{700 if not dash else 400}' fill='#262c34'"
+                   f" text-anchor='{anchor}'>{name} 하루 평균 {fmt_won(v)}{' (곡선 범위 밖)' if v > xmax else ''}</text>")
+    out.append(f"<text x='{x0}' y='{base_y + 40}' font-size='10' fill='#6b7683'>파란 선: 하루 비용별 평균 효율</text>"
+               f"<text x='{x1}' y='{base_y + 40}' font-size='10' fill='#6b7683' text-anchor='end'>하루 비용(최대 {fmt_won(xmax)})</text>")
+    out.append("</svg>")
+    return "".join(out)
 
 
 def render(brand, cost_metric, outcome_metric, months, failed, analysis=None):

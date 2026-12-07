@@ -213,12 +213,18 @@ def test_report_puts_fixed_media_last_and_marks_changes_with_arrows():
     # A의 기준 1: 효율 2.0 · 2.0 · 2.6으로 개선인데 −20%p — 판정 이유가 그 섹션 안에 적힌다
     assert "기준 1 · 효율 추세와 예산 방향 <span class=\"tag flag\">기준 벗어남</span>" in a
     sat = "효율 곡선을 보면 이 매체는 예산을 늘릴수록 평균 효율이 처음부터 떨어집니다. 제안한 하루 평균 ₩1,290,323도 포화 구간이라 줄인 것이 설명됩니다."
-    # 기준 칸 안에서 판정 이유와, 포화 · 프로모션으로 설명되는지를 함께 적는다
+    # 기준 칸 안에서 판정 이유와, 포화 · 프로모션으로 설명되는지를 함께 적는다. 포화면 효율 곡선 그림을 붙인다
     assert ("<ul><li>추세: 개선</li><li>개선 중인데 총예산 증감률보다 5%p 넘게 낮게 잡았습니다.</li></ul>"
-            f"<div class='reasons explained'><b>데이터로 설명됨</b> {sat}</div>") in a
-    # 기준 2: 과거 11개월 차이가 모두 0이라 20.0%p는 과거 최댓값을 넘는다(기준선 30%p보다는 작다)
+            f"<div class='reasons explained'><b>데이터로 설명됨</b> {sat}<svg class='chart'") in a
+    # 곡선(DOWN)의 정점은 하루 0원, 제안 하루 평균 40M ÷ 31일, M-1 하루 평균 50M ÷ 30일(2026년 9월)
+    assert "<title>평균 효율 정점: 하루 ₩0, 효율 3.00</title>" in a and "제안 하루 평균 ₩1,290,323</text>" in a
+    assert "M-1 하루 평균 ₩1,666,667</text>" in a
+    # 기준 2: 과거 11개월 차이가 모두 0이라 20.0%p는 과거 최댓값을 넘는다(기준선 30%p보다는 작다). 같은 곡선은 다시 그리지 않는다
     assert ("<li>총예산 증감률과의 차이 20.0%p가 과거 최댓값 0.0%p를 넘었습니다.</li></ul>"
-            f"<div class='reasons explained'><b>데이터로 설명됨</b> {sat}</div>") in a
+            f"<div class='reasons explained'><b>데이터로 설명됨</b> {sat}<div class='sub'>효율 곡선 그림은 앞 칸에 있습니다.</div></div>") in a
+    assert a.count("aria-label='효율 곡선과 제안 하루 평균'") == 1
+    # 기준 3 막대: 작년 A 집행 · 총예산 · 효율 모두 0%, 예산안 A −20%, 총예산 0%
+    assert "<title>예산안 · 이 매체 -20.0%</title>" in a and "<title>작년 · 이 매체 효율 0.0%</title>" in a
     assert "<li>이번 제안" not in page   # 증감률은 매체 머리의 숫자 표에 있다
     # 기준 1 그림: 2026-07 · 08 · 09 효율 2.00 · 2.00 · 2.60, 보합 범위는 평균 2.0의 ±10%(1.80 ~ 2.20)
     assert "<title>보합 범위: 1.80 ~ 2.20</title>" in a and "<title>2026년 9월 효율 2.60</title>" in a
