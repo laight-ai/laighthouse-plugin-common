@@ -29,7 +29,7 @@ td{border-bottom:1px solid #eef0f3;padding:7px 10px;vertical-align:top}.num{text
 .month>summary{display:block;cursor:pointer;list-style:none}.month>summary::-webkit-details-marker{display:none}.month>summary h2::before{content:'▸';display:inline-block;width:1.1em;color:#6b7683}.month[open]>summary h2::before{content:'▾'}.month:not([open])>summary{border-bottom:0}
 .totals{display:flex;flex-wrap:wrap;gap:8px 40px;margin-top:10px}.totals>div>span{display:block;font-size:12px;color:#4f5a66}.totals b{font-size:18px;font-weight:600;font-variant-numeric:tabular-nums}"""
 
-TAG = {"정상": "ok", "주의": "warn", "기준 벗어남": "flag"}
+TAG = {"정상": "ok", "주의": "warn", "기준 초과": "flag"}
 
 
 def tag(word):
@@ -55,7 +55,7 @@ def pp(v):
     return fmt_share(v) + "p"
 
 
-TREND_NOTE = {"기준 벗어남": {"개선": "개선 중인데 총예산 증감률보다 5%p 넘게 낮게 잡았습니다.",
+TREND_NOTE = {"기준 초과": {"개선": "개선 중인데 총예산 증감률보다 5%p 넘게 낮게 잡았습니다.",
                        "악화": "악화 중인데 총예산 증감률보다 5%p 넘게 높게 잡았습니다."},
               "주의": {"개선": "개선 중인데 총예산 증감률보다 조금(5%p 이내) 낮게 잡았습니다.",
                      "악화": "악화 중인데 총예산 증감률보다 조금(5%p 이내) 높게 잡았습니다."},
@@ -117,9 +117,9 @@ def trend_chart(c, base):
 def judge_c2(c, i):
     r = i["relative"]
     if c.get("kind") == "new":
-        return "기준 벗어남", ["M-1에 쓰지 않은 매체를 새로 켰습니다."], ""
+        return "기준 초과", ["M-1에 쓰지 않은 매체를 새로 켰습니다."], ""
     if c.get("kind") == "off":
-        return "기준 벗어남", ["M-1에 쓴 매체를 0원으로 껐습니다."], ""
+        return "기준 초과", ["M-1에 쓴 매체를 0원으로 껐습니다."], ""
     if c["verdict"] == "판정 불가":
         why = f"과거 비교 달이 {c['months']}개뿐이라" if c["months"] < MIN_HISTORY else "상대 변화를 구할 수 없어"
         return "판정 불가", [f"{why} 판정하지 않았습니다."], ""
@@ -134,7 +134,7 @@ def judge_c2(c, i):
     else:
         lines.append(f"총예산 증감률과의 차이 {pp(a)}가 과거 상위 10%(P90 {pp(c['p90'])})와 고정 기준 30%p 중 큰 값인 {pp(line)}를 넘었습니다.")
     if c.get("kind") == "small":
-        lines.append("M-1 비중 3% 미만이고 비중 변화가 ±1%p 이내라 기준 벗어남 대신 주의로 둡니다.")
+        lines.append("M-1 비중 3% 미만이고 비중 변화가 ±1%p 이내라 기준 초과 대신 주의로 둡니다.")
     return c["verdict"], lines, swing_chart(c, abs(r))
 
 
@@ -148,7 +148,7 @@ def judge_c3(c, target, i):
                [("이 매체 예산", i["change"], "#2f6fde"), ("총예산", i["change"] - i["relative"], "#9aa3ad")])]
     return c["verdict"], [C3_NOTE[c["verdict"]](c)], change_bars(groups)
 
-C3_NOTE = {"기준 벗어남": lambda c: ("전년 동월 효율이 15% 이상 떨어졌는데 총예산 증감률보다 10%p 넘게 높게 잡았습니다." if c["eff"] < 0
+C3_NOTE = {"기준 초과": lambda c: ("전년 동월 효율이 15% 이상 떨어졌는데 총예산 증감률보다 10%p 넘게 높게 잡았습니다." if c["eff"] < 0
                                  else "전년 동월 효율이 15% 이상 올랐는데 총예산 증감률보다 10%p 넘게 낮게 잡았습니다."),
            "주의": lambda c: "전년 동월 집행 흐름과 방향이 반대이고, 둘의 차이가 20%p를 넘습니다.",
            "정상": lambda c: "전년 동월 흐름과 크게 어긋나지 않습니다."}
@@ -182,15 +182,15 @@ def change_bars(groups, fmt=fmt_pct, label="증감률 비교", zero_left=False):
     return f"<svg class='chart' viewBox='0 0 420 {yy}' role='img' aria-label='{label}'>" + "".join(out) + "</svg>"
 
 
-ZONE = {"정상": "#e3f4ec", "주의": "#fdeccc", "기준 벗어남": "#f9dada"}
+ZONE = {"정상": "#e3f4ec", "주의": "#fdeccc", "기준 초과": "#f9dada"}
 
 
 def swing_chart(c, a):
-    """기준 2 띠 그림: 정상 · 주의 · 기준 벗어남 구간 위에 과거 월간 상대 변화(회색 점)와 이번 제안(검은 삼각형)을 찍고,
+    """기준 2 띠 그림: 정상 · 주의 · 기준 초과 구간 위에 과거 월간 상대 변화(회색 점)와 이번 제안(검은 삼각형)을 찍고,
     중앙값 · P90 · 최댓값은 눈금이 겹쳐도 읽히도록 이름표를 세 줄에 나눠 단다."""
     med, hi, top = c["median"], c["p90"], c["max"]
     normal = max(med, NORMAL)
-    risk = max(normal, min(max(hi, LIMIT), top))   # 판정식과 같다: 정상이 아니고 이 값을 넘으면 기준 벗어남
+    risk = max(normal, min(max(hi, LIMIT), top))   # 판정식과 같다: 정상이 아니고 이 값을 넘으면 기준 초과
     span = max(a, hi, LIMIT)
     if top <= 2 * span:   # 최댓값이 동떨어지게 크면 축에 넣지 않고 오른쪽 끝에 「범위 밖」으로 둔다
         span = top if top > span else span
@@ -201,10 +201,10 @@ def swing_chart(c, a):
         return x0 + (x1 - x0) * min(v, xmax) / xmax
 
     out = [f"<svg class='chart' viewBox='0 0 {w} 118' role='img' aria-label='과거 변동폭과 이번 제안'>"]
-    for lo, hi_, word in ((0, normal, "정상"), (normal, risk, "주의"), (risk, xmax, "기준 벗어남")):
+    for lo, hi_, word in ((0, normal, "정상"), (normal, risk, "주의"), (risk, xmax, "기준 초과")):
         if hi_ > lo:
             out.append(f"<rect x='{x(lo):.1f}' y='46' width='{x(hi_) - x(lo):.1f}' height='26' fill='{ZONE[word]}'>"
-                       f"<title>{word}: {pp(lo) + ' 초과' if word == '기준 벗어남' else f'{pp(lo)} ~ {pp(hi_)}'}</title></rect>")
+                       f"<title>{word}: {pp(lo) + ' 초과' if word == '기준 초과' else f'{pp(lo)} ~ {pp(hi_)}'}</title></rect>")
     for v in (NORMAL, LIMIT):
         out.append(f"<line x1='{x(v):.1f}' x2='{x(v):.1f}' y1='46' y2='72' stroke='#9aa3ad' stroke-dasharray='3 3'/>")
     for row, (v, name) in enumerate(((med, "중앙값"), (hi, "P90"), (top, "최댓값"))):
@@ -265,7 +265,7 @@ def month_notes(m):
     e = html.escape
     rl, s = m["realloc"], m["season"]
     notes = [f"재배분 비율 {fmt_share(rl['value'])}(과거 12개월 최댓값 {'–' if rl['past_max'] is None else fmt_share(rl['past_max'])}) "
-             + meter(rl["value"], rl["past_max"]) + tag("기준 벗어남" if rl["risk"] else "정상" if rl["past_max"] is not None else "판정 불가"),
+             + meter(rl["value"], rl["past_max"]) + tag("기준 초과" if rl["risk"] else "정상" if rl["past_max"] is not None else "판정 불가"),
              f"총합 효율 M-1 {fmt_eff(s['base_eff'])} → 모델 기대 {fmt_eff(s['model_eff'])}, 전년 동월 효율 흐름 {fmt_pct(s['last_year'])}"
              + (" " + tag("주의") + " 시즌 하락을 반영하지 못했을 수 있습니다" if s["caution"] else "")]
     for i in m["media"]:
@@ -290,26 +290,26 @@ def criteria(cost_metric, outcome_metric):
     box = [("기준 1 — 성과 추세와 예산 방향",
             "최근 3개월 간 효율 변화에 거스르지 않는지 판단합니다.",
             [f"M-1 {eff}이 직전 2개월 평균보다 10% 이상 높고 M-3보다 높으면 개선, 10% 이상 낮고 M-3보다 낮으면 악화, 그 밖은 보합입니다.",
-             "개선인데 상대 −5%p보다 더 줄이거나 악화인데 +5%p보다 더 늘리면 기준 벗어남, 방향은 반대지만 5%p 이내면 주의, 맞는 방향이면 크기와 상관없이 정상입니다.",
+             "효율 변화 추세와 반대 방향으로 5%p 넘는 조정이면 기준 초과, 범위 이내면 주의, 같은 방향이면 정상입니다.",
              "보합은 정상으로 두고 기준 2 · 3으로 봅니다. M-1 비중 3% 미만 매체는 참고로만 표시합니다."]),
            ("기준 2 — 과거 변동폭",
             "과거 변동폭보다 크게 변하지 않았는지 판단합니다.",
             ["M-1 이전 12개월의 월간 상대 변화 절댓값(최대 11개, 3개 미만이면 판정 불가)으로 중앙값 · P90 · 최댓값을 구합니다.",
-             "과거 중앙값 이하이거나 ±15%p 이내면 정상, P90과 30%p 중 큰 값을 넘거나 과거 최댓값을 넘으면 기준 벗어남, 그 사이는 주의입니다.",
-             "M-1에 쓴 매체를 0원으로 만들거나 새로 켜면 기준 벗어남입니다. M-1 비중 3% 미만 매체는 비중 변화가 ±1%p 이내면 주의까지만 둡니다."]),
+             "과거 중앙값 이하이거나 ±15%p 이내면 정상, P90과 30%p 중 큰 값을 넘거나 과거 최댓값을 넘으면 기준 초과, 그 사이는 주의입니다.",
+             "M-1에 쓴 매체를 0원으로 만들거나 새로 켜면 기준 초과입니다. M-1 비중 3% 미만 매체는 비중 변화가 ±1%p 이내면 주의까지만 둡니다."]),
            ("기준 3 — 전년 동월 흐름",
             "전년 동월(M-13 → M-12)의 집행 · 효율 흐름과 크게 어긋나지 않았는지 판단합니다.",
-            ["전년 동월 효율이 15% 이상 떨어졌는데 상대 +10%p를 넘게 늘리거나, 15% 이상 올랐는데 −10%p를 넘게 줄이면 기준 벗어남입니다.",
+            ["전년 동월 효율이 15% 이상 떨어졌는데 상대 +10%p를 넘게 늘리거나, 15% 이상 올랐는데 −10%p를 넘게 줄이면 기준 초과입니다.",
              "전년 동월 집행 흐름(상대)과 방향이 반대이고 차이가 20%p를 넘으면 주의입니다.",
              "전년 동월에 없었거나 비중 3% 미만이던 매체는 판정 불가입니다."])]
-    return ("<section class='card'><div class='card-head'><h2>판정 기준</h2><div class='sub'>상대 변화 = 매체 증감률 − 총예산 증감률(%p). 비교 기준은 M-1(대상 달의 전월) 실집행입니다. 「기준 벗어남」은 업무 지침의 「위험」으로, 지침의 선을 넘었다는 뜻이고, 그다음 포화 · 프로모션으로 설명되는지 적습니다.</div></div><div class='card-body'><div class='crit'>"
+    return ("<section class='card'><div class='card-head'><h2>판정 기준</h2><div class='sub'>상대 변화 = 매체 증감률 − 총예산 증감률(%p). 비교 기준은 M-1(대상 달의 전월) 실집행입니다. 「기준 초과」는 업무 지침의 「위험」으로, 지침의 선을 넘었다는 뜻이고, 그다음 포화 · 프로모션으로 설명되는지 적습니다.</div></div><div class='card-body'><div class='crit'>"
             + "".join(f"<div><h3>{t}</h3><p class='desc'>{d}</p><ul>" + "".join(f"<li>{x}</li>" for x in items) + "</ul></div>"
                       for t, d, items in box)
             + "</div></div></section>")
 
 
 def medium_html(i, m):
-    """매체 하나의 섹션: 증감 숫자 한 줄, 기준 1 · 2 · 3 판정과 근거(기준 1 · 2는 그림). 기준 벗어남이면 그 칸에 설명되는지 적는다."""
+    """매체 하나의 섹션: 증감 숫자 한 줄, 기준 1 · 2 · 3 판정과 근거(기준 1 · 2는 그림). 기준 초과면 그 칸에 설명되는지 적는다."""
     e = html.escape
     head = f"<div class='m-head'><h3>{e(i['media'])}</h3></div>"
     diff = i["proposed_cost"] - i["base_cost"]
@@ -337,7 +337,7 @@ def medium_html(i, m):
 
 
 def plan_why_html(i):
-    """설명되지 않는 기준 벗어남이 있는 매체: 예산안이 왜 그렇게 배분했는지(효율 곡선상 1원을 더 쓸 때 늘어나는 성과)와 그 비교 막대."""
+    """설명되지 않는 기준 초과가 있는 매체: 예산안이 왜 그렇게 배분했는지(효율 곡선상 1원을 더 쓸 때 늘어나는 성과)와 그 비교 막대."""
     why = i.get("plan_why")
     if not why:
         return ""
@@ -352,7 +352,7 @@ def plan_why_html(i):
 
 
 def explain_html(found, draw):
-    """기준 벗어남인 기준 칸 아래: 포화 · 프로모션으로 설명되는지. 포화를 확인했으면 효율 곡선 그림을 붙인다(draw가 거짓이면 앞 칸을 가리킨다)."""
+    """기준 초과인 기준 칸 아래: 포화 · 프로모션으로 설명되는지. 포화를 확인했으면 효율 곡선 그림을 붙인다(draw가 거짓이면 앞 칸을 가리킨다)."""
     if found is None:
         return ""
     ok, text, sat = found

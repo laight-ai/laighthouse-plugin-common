@@ -6,7 +6,7 @@
 - 기준 1 성과 추세와 예산 방향: 최근 3개월 효율 추세(개선 · 보합 · 악화)와 상대 변화(매체 증감률 − 총예산 증감률)
 - 기준 2 과거 변동폭: 상대 변화를 M-1 이전 12개월 월간 상대 변화의 중앙값 · P90 · 최댓값, 고정 기준 15% · 30%와 견준다
 - 기준 3 전년 동월 흐름: 전년 동월(M-13 → M-12)의 집행 · 효율 흐름과 올해 제안 흐름
-기준 벗어남 판정마다 포화(get_media_mix_reward_curves) · 프로모션(list_promotions)으로 설명되는지 적는다. 정액제 매체는 판정에서 뺀다.
+기준 초과 판정마다 포화(get_media_mix_reward_curves) · 프로모션(list_promotions)으로 설명되는지 적는다. 정액제 매체는 판정에서 뺀다.
 대상 달의 실제 실적은 총예산과 참고용 「예측 vs 실제」 표에만 쓴다.
 
 월 실적은 get_ad_performance(time_grain month, group_by media, metrics 생략) 응답을 Net 비용으로 바꿔 쓴다.
@@ -371,14 +371,14 @@ def _trend(h, base, m, r, small):
         res["trend"] = "보합"
     if r is None:
         res["verdict"] = "판정 불가"
-    elif res["trend"] == "보합":   # 지침: 보합은 기준 2 · 3으로만 본다 — 기준 1로는 주의 · 기준 벗어남을 내지 않는다
+    elif res["trend"] == "보합":   # 지침: 보합은 기준 2 · 3으로만 본다 — 기준 1로는 주의 · 기준 초과를 내지 않는다
         res["verdict"] = "정상"
     else:
         up = res["trend"] == "개선"
         against = r < -DIR if up else r > DIR
         opposite = r < 0 if up else r > 0   # 지침 「±5%p 이내 → 주의(방향은 맞지 않지만 크지 않음)」: 맞는 방향이면 크기와 상관없이 정상
-        res["verdict"] = "기준 벗어남" if against else "주의" if opposite else "정상"
-    if small and res["verdict"] in ("기준 벗어남", "주의", "정상"):
+        res["verdict"] = "기준 초과" if against else "주의" if opposite else "정상"
+    if small and res["verdict"] in ("기준 초과", "주의", "정상"):
         res.update(verdict="참고", raw=res["verdict"])
     return res
 
@@ -386,9 +386,9 @@ def _trend(h, base, m, r, small):
 def _swing(h, base, m, cb, pr, r, small, share_shift):
     """기준 2: 상대 변화를 M-1 이전 12개월(MoM 11개)의 상대 변화 절댓값 분포와 견준다."""
     if not cb:
-        return {"verdict": "기준 벗어남", "kind": "new"}
+        return {"verdict": "기준 초과", "kind": "new"}
     if not pr:
-        return {"verdict": "기준 벗어남", "kind": "off"}
+        return {"verdict": "기준 초과", "kind": "off"}
     history = []   # (달, 그 달의 전월 대비 상대 변화 절댓값)
     for k in range(11):
         t1 = shift(base, -k)
@@ -400,9 +400,9 @@ def _swing(h, base, m, cb, pr, r, small, share_shift):
     s = sorted(v for _, v in history)
     med, hi, top = statistics.median(s), p90(s), s[-1]
     a = abs(r)
-    verdict = "정상" if a <= med or a <= NORMAL else "기준 벗어남" if a > max(hi, LIMIT) or a > top else "주의"
+    verdict = "정상" if a <= med or a <= NORMAL else "기준 초과" if a > max(hi, LIMIT) or a > top else "주의"
     res = {"verdict": verdict, "median": med, "p90": hi, "max": top, "history": history[::-1]}
-    if small and verdict == "기준 벗어남" and abs(share_shift) <= SMALL_SHIFT:
+    if small and verdict == "기준 초과" and abs(share_shift) <= SMALL_SHIFT:
         res.update(verdict="주의", kind="small")
     return res
 
@@ -416,7 +416,7 @@ def _season(h, target, m, r):
     rel = spend - ratio(h.total(ly), h.total(ly1))
     eff = ratio(h.eff(ly, m), h.eff(ly1, m))
     if eff is not None and ((eff <= -LY_EFF and r > LY_MOVE) or (eff >= LY_EFF and r < -LY_MOVE)):
-        verdict = "기준 벗어남"
+        verdict = "기준 초과"
     elif rel * r < 0 and abs(rel - r) > LY_GAP:   # 방향이 반대(어느 쪽이든 0이면 방향이 없다)
         verdict = "주의"
     else:
@@ -445,7 +445,7 @@ def _moved(g, tc):
 
 
 def _reasons(item, base, target, curve, promos, have_curves, days):
-    """기준 벗어남 판정마다 (기준, 데이터로 설명되는가, 이유 문장)의 목록과, 기준별 (설명되는가, 설명 · 확인한 것만 적은 문장,
+    """기준 초과 판정마다 (기준, 데이터로 설명되는가, 이유 문장)의 목록과, 기준별 (설명되는가, 설명 · 확인한 것만 적은 문장,
     포화를 확인했으면 그림용 효율 곡선 · 정점 · 제안 · M-1 하루 평균).
     참작하는 이유는 지침대로 포화와 프로모션(일회성)뿐이다."""
     out, explain = [], {}
@@ -453,7 +453,7 @@ def _reasons(item, base, target, curve, promos, have_curves, days):
     tc = None if r is None or g is None else g - r
     for key in ("c1", "c2", "c3"):
         c = item[key]
-        if c["verdict"] != "기준 벗어남":
+        if c["verdict"] != "기준 초과":
             continue
         cut = r is not None and r < 0
         if key == "c1":
@@ -525,7 +525,7 @@ def _gain(curve, x):
 
 
 def _plan_why(item, gain, curve, base_days, days):
-    """설명되지 않는 기준 벗어남이 있는 매체: 예산안이 왜 그렇게 배분했는지. 배분은 1원을 더 쓸 때 늘어나는 성과가 큰 매체로
+    """설명되지 않는 기준 초과가 있는 매체: 예산안이 왜 그렇게 배분했는지. 배분은 1원을 더 쓸 때 늘어나는 성과가 큰 매체로
     예산을 옮기므로, M-1 하루 평균에서의 그 값을 정액제를 뺀 매체끼리 견준다. 이 매체 곡선이 없으면 None."""
     mine = gain.get(item["media"])
     if mine is None:
@@ -542,7 +542,7 @@ def _plan_why(item, gain, curve, base_days, days):
         text.append(f"예산안대로 하루 평균 {josa(fmt_won(xp), '을')} 쓰면 이 값은 {josa(fmt_eff(after), '으로')} "
                     f"{'줄어듭니다' if after < mine else '늘어납니다'}.")
     c1 = item["c1"]
-    if c1["verdict"] == "기준 벗어남" and not item["explain"]["c1"][0]:
+    if c1["verdict"] == "기준 초과" and not item["explain"]["c1"][0]:
         text.append(f"다만 효율 곡선은 M-1 ~ M-4와 전년 동월의 실적 데이터를 학습합니다. 최근 데이터일수록 가중치를 높이지만 그 차이가 크지 않아, "
                     f"최근 3개월 동안 효율이 {'나빠진' if c1['trend'] == '악화' else '좋아진'} 흐름은 약하게만 반영됩니다.")
     return {"text": " ".join(text), "lines": text, "bars": ranked, "base_daily": xb, "proposed_daily": xp, "after": after}
@@ -563,7 +563,7 @@ def _peak(curve):
 
 
 def tally(months):
-    """판정 줄(정액제 뺀 매체 × 달)과 기준 벗어남 줄 집계."""
+    """판정 줄(정액제 뺀 매체 × 달)과 기준 초과 줄 집계."""
     rows = [(m, i) for m in months for i in m["media"] if not i["fixed"]]
     risk = [(m, i) for m, i in rows if i["risk"]]
     unexplained = [(m, i) for m, i in risk if not i["explained"]]
