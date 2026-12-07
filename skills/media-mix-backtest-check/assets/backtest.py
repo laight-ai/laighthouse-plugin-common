@@ -369,8 +369,10 @@ def _trend(h, base, m, r, small):
     elif res["trend"] == "보합":   # 지침: 보합은 기준 2 · 3으로만 본다 — 기준 1로는 주의 · 기준 벗어남을 내지 않는다
         res["verdict"] = "정상"
     else:
-        against = r < -DIR if res["trend"] == "개선" else r > DIR
-        res["verdict"] = "기준 벗어남" if against else "주의" if abs(r) <= DIR else "정상"
+        up = res["trend"] == "개선"
+        against = r < -DIR if up else r > DIR
+        opposite = r < 0 if up else r > 0   # 지침 「±5%p 이내 → 주의(방향은 맞지 않지만 크지 않음)」: 맞는 방향이면 크기와 상관없이 정상
+        res["verdict"] = "기준 벗어남" if against else "주의" if opposite else "정상"
     if small and res["verdict"] in ("기준 벗어남", "주의", "정상"):
         res.update(verdict="참고", raw=res["verdict"])
     return res

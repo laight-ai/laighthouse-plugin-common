@@ -336,6 +336,19 @@ def test_improving_needs_the_base_month_above_three_months_ago():
     assert (rows["B"]["c1"]["trend"], rows["B"]["c1"]["verdict"]) == ("보합", "정상")
 
 
+def test_trend_direction_decides_caution_and_normal():
+    b = bt()
+    # 총예산 100M → 100M이라 상대 변화 = 매체 증감률. A는 개선, B는 악화
+    def verdict(media, cost):
+        rows = {i["media"]: i for i in b.judge_month("2026-10", guide_plan({**PROPOSAL, media: (cost, 0)}), guide_data(), CURVES, [])["media"]}
+        return rows[media]["c1"]["verdict"]
+    # 맞는 방향(개선에 증액 · 악화에 감액)은 5%p 이내여도 정상
+    assert verdict("A", 51.5e6) == "정상" and verdict("B", 29.1e6) == "정상"
+    # 반대 방향이지만 5%p 이내면 주의, 넘으면 기준 벗어남
+    assert verdict("A", 48.5e6) == "주의" and verdict("B", 30.9e6) == "주의"
+    assert verdict("A", 47e6) == "기준 벗어남" and verdict("B", 33e6) == "기준 벗어남"
+
+
 def swing_data():
     """X의 2025-10 → 2026-09 월간 증감(11개): ±5% 다섯 번, ±10% 세 번, +20%, −40%, +50%. 합계는 매달 100M이라 상대 변화 = 증감률.
     절댓값 중앙값 10%, P90(정렬 11개의 9번째 · 0부터) 40%, 최댓값 50%. M-1 X = 49,150,364.
