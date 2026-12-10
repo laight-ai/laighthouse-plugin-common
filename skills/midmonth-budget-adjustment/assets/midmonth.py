@@ -30,6 +30,7 @@ import saved_responses as sr  # noqa: E402
 BAND = 0.15       # 남은 기간 예상 성과에 두는 오차 범위. 계정 1개 · 사례 4건에서 나온 잠정값이다
 SIGNAL = 0.15     # 이번 달 실제 성과 ÷ 곡선 예측이 1에서 이만큼 벗어나면 평소보다 높다 · 낮다고 적는다
 UNSPENT = 0.01    # 예산의 이 비율보다 많이 배분하지 못한 예산 수준부터는 모델이 써 본 적 없는 금액대다
+CURRENCY = ("₩", "원", "KRW")   # 성과 지표의 단위가 이 가운데 하나면 금액(매출)이다
 KST = timezone(timedelta(hours=9))
 
 
@@ -135,34 +136,44 @@ def _amount(cell):
 
 
 def targets(text):
-    """목표 원문 → {"budget": 월 예산(Net) 또는 None, "outcome_target": 월 성과 목표 또는 None,
+    """목표 원문 → {"budget": 월 예산(Net) 또는 None, "revenue_target": 월 매출 목표 또는 None,
     "media_budgets": {매체: 예산(Net)}, "fee_basis"}. 표가 없는 한 줄 응답(목표 없음)은 모두 비어 있다.
 
-    원문은 첫째 표(| metric | target | … |: cost · revenue 행), 둘째 표(| media | campaign_name | included | metric | target | … |:
-    매체 행은 campaign_name 이 `-`), 수수료가 있으면 셋째 표(| media | fee_mode | rate |)다. `fee_basis: gross` 면 매체 예산을 그 매체
-    수수료로 Net으로 바꾸고(markup: ÷ (1 + r) · commission: × (1 − r)), 월 예산은 바꾼 매체 예산의 합으로 둔다(첫째 표의 cost 는
-    매체 예산의 합이다)."""
+    원문은 첫째 표(| metric | target | … |: cost · revenue 행), 둘째 표(| media | <세부 열…> | metric | target | … |), 수수료가
+    있으면 셋째 표(| media | fee_mode | rate |)다. 둘째 표의 세부 열은 서버마다 다르다(campaign_name | included, 또는 그 달의
+    디멘션 키 0개 이상). 그래서 머리 행에서 metric · target 열의 자리를 찾고, 세부 열이 모두 `-` 인 행을 매체 행으로 읽는다.
+    `fee_basis: gross` 면 매체 예산을 그 매체 수수료로 Net으로 바꾸고(markup: ÷ (1 + r) · commission: × (1 − r)), 월 예산은 바꾼 매체
+    예산의 합으로 둔다(첫째 표의 cost 는 매체 예산의 합이다). Gross 인데 매체 행을 읽지 못하면 Net으로 바꿀 수 없으므로 월 예산을
+    모르는 것으로 둔다(None)."""
     basis = re.search(r"^fee_basis:\s*(\w+)", text or "", re.M)
     basis = basis.group(1).lower() if basis else None
     first, media, fee = {}, {}, {}
+    scope = None   # 둘째 표 안에 있는 동안 (metric 열, target 열)
     for line in (text or "").splitlines():
         cells = _cells(line)
-        if cells is None or set(cells[0]) <= {"-", ":", " "}:
+        if cells is None:
+            scope = None
             continue
-        if len(cells) == 4 and cells[0] in ("cost", "revenue"):
+        if set(cells[0]) <= {"-", ":", " "}:
+            continue
+        if cells[0] == "media":
+            scope = (cells.index("metric"), cells.index("target")) if "metric" in cells and "target" in cells else None
+        elif scope:
+            at_metric, at_target = scope
+            if len(cells) > at_target and cells[at_metric] == "cost" and all(c == "-" for c in cells[1:at_metric]):
+                media[cells[0]] = _amount(cells[at_target])
+        elif len(cells) == 4 and cells[0] in ("cost", "revenue"):
             first[cells[0]] = _amount(cells[1])
-        elif len(cells) >= 5 and cells[1] == "-" and cells[3] == "cost":
-            media[cells[0]] = _amount(cells[4])
         elif len(cells) == 3 and cells[1] in ("markup", "commission"):
             fee[cells[0]] = (cells[1], _amount(cells[2]))
     media = {name: v for name, v in media.items() if v}
     budget = first.get("cost") or None
-    if basis == "gross" and media:
+    if basis == "gross":
         for name, (mode, rate) in fee.items():
             if name in media and rate:
                 media[name] = media[name] / (1 + rate / 100) if mode == "markup" else media[name] * (1 - rate / 100)
-        budget = sum(media.values())
-    return {"budget": budget, "outcome_target": first.get("revenue") or None, "media_budgets": media, "fee_basis": basis}
+        budget = sum(media.values()) or None
+    return {"budget": budget, "revenue_target": first.get("revenue") or None, "media_budgets": media, "fee_basis": basis}
 
 
 # ── 계획 ────────────────────────────────────────────────────────────────
@@ -188,7 +199,10 @@ def plan_error(plan):
 
 def find_plan(recs, as_of, cost_metric, outcome_metric, remaining):
     """(쓸 계획 또는 None, [조회 오류 응답]). 그 달 · 기준일 · 두 지표 · 남은 기간 예산이 같고 매체를 빼지 않은 계획 가운데
-    결과가 있는 것 > 끝내 실패한 것, 그다음 나중에 저장된 것. 계산 중인 것은 고르지 않는다."""
+    결과가 있는 것 > 끝내 실패한 것, 그다음 나중에 저장된 것. 계산 중인 것은 고르지 않는다.
+
+    잔여 예산 채우기를 껐거나 반영 중인 피드백이 있는 계획도 고르지 않는다: 예산별 예상 성과(budget_response)는 채운 배분을
+    피드백 없이 센 것이라, 그런 계획의 배분으로 낸 월말 예상과 서로 맞지 않는다."""
     best, rank, errors = None, 0, {}
     for rec in recs:
         if rec["_tool"] != "get_media_mix_plan":
@@ -208,7 +222,9 @@ def find_plan(recs, as_of, cost_metric, outcome_metric, remaining):
             continue
         same = (req.get("target_month") == month_of(as_of) and str(req.get("as_of_date") or "")[:10] == as_of.isoformat()
                 and req.get("cost_metric") == cost_metric and req.get("outcome_metric") == outcome_metric
-                and req.get("target_budget") == remaining and not req.get("excluded_media") and not req.get("backtest"))
+                and req.get("target_budget") == remaining and not req.get("excluded_media") and not req.get("backtest")
+                and plan.get("fill_remainder") is True
+                and not any(c.get("state") == "active" for c in plan.get("claims") or []))
         state = 2 if has_result(plan) else 1 if gave_up(plan) else 0
         if same and state and state >= rank:
             best, rank = plan, state
@@ -270,8 +286,10 @@ def analyze(plan, mtd, as_of, month_budget, outcome_target, media_budgets):
             "calibrated": outcome * (1.0 if ratio is None else ratio),
             "budget": budget, "budget_left": None if budget is None else budget - spent,
         })
-    # 계획에 없는 매체(이번 달에 썼지만 학습 기간에 비용이 없던 매체 등)도 MTD에는 들어 있다.
-    others = sorted(set(mtd) - {m["media"] for m in media})
+    # 계획에 없는 매체(이번 달에 썼지만 학습 기간에 비용이 없던 매체 등)도 MTD에는 들어 있다. 비용이 0인 매체는 집행한 매체가 아니다.
+    others = sorted(name for name, v in mtd.items() if v[0] > 0 and name not in {m["media"] for m in media})
+    # 그 매체들에 정해 둔 예산에서 아직 쓰지 않은 금액. 월 예산 − 집행으로 남은 금액을 구했다면 계획 매체에 배분된다.
+    others_budget_left = sum(max(media_budgets[name] - mtd[name][0], 0) for name in others if name in media_budgets)
     remaining_cost = sum(m["cost"] for m in media)
     remaining = sum(m["calibrated"] for m in media)
     expected = mtd_outcome + remaining
@@ -282,6 +300,7 @@ def analyze(plan, mtd, as_of, month_budget, outcome_target, media_budgets):
         verdict = "달성 가능" if low >= outcome_target else "달성 어려움" if high < outcome_target else "오차 범위 안"
 
     points, needed = None, None
+    unavailable = "이 서버는 아직 예산별 예상 성과를 제공하지 않아 목표에 필요한 예산을 계산하지 못했습니다." if outcome_target else None
     if response:
         points = []
         known = True
@@ -290,6 +309,8 @@ def analyze(plan, mtd, as_of, month_budget, outcome_target, media_budgets):
             points.append({**p, "known": known, "month_end": mtd_outcome + p["calibrated_outcome"],
                            "month_cost": mtd_cost + p["cost"]})
         usable = [p for p in points if p["known"]]
+        if outcome_target and not usable:
+            unavailable = "남은 기간에 쓸 금액이 매체들이 써 본 적 없는 금액대라 목표에 필요한 예산을 계산하지 못했습니다."
         if outcome_target and usable:
             needed = {
                 key: dict(zip(("where", "budget"), _reach(usable, lambda p: mtd_outcome + p["calibrated_outcome"] * f, outcome_target)))
@@ -299,10 +320,11 @@ def analyze(plan, mtd, as_of, month_budget, outcome_target, media_budgets):
     return {
         "target_month": month_of(as_of), "as_of": as_of, "days_elapsed": days_elapsed, "days_left": days_left,
         "month_budget": month_budget, "outcome_target": outcome_target,
-        "mtd_cost": mtd_cost, "mtd_outcome": mtd_outcome, "others": others,
+        "mtd_cost": mtd_cost, "mtd_outcome": mtd_outcome, "others": others, "others_budget_left": others_budget_left,
         "remaining_budget": (plan.get("request") or {}).get("target_budget"), "remaining_cost": remaining_cost,
         "remaining_outcome": remaining, "expected": expected, "low": low, "high": high, "verdict": verdict,
-        "media": media, "points": points, "needed": needed, "has_calibration": calibration is not None,
+        "media": media, "points": points, "needed": needed, "needed_unavailable": None if needed else unavailable,
+        "has_calibration": calibration is not None,
         "outcome_unit": plan.get("outcome_unit"), "warnings": plan.get("warnings") or [],
         "unspent": ((plan.get("unspent") or {}).get("total") or 0),
     }
@@ -333,14 +355,14 @@ def fmt_outcome(v, unit=None):
     """성과 값. 통화 단위(₩ · 원)면 ₩ 정수, 그 밖에는 100 이상은 정수 · 미만은 소수 둘째 자리까지에 단위를 붙인다."""
     if v is None:
         return "–"
-    if unit in ("₩", "원", "KRW"):
+    if unit in CURRENCY:
         return fmt_won(v)
     text = f"{won(v):,}" if abs(v) >= 100 else f"{_dec(v, '0.01')}"
     return text + (unit or "")
 
 
 def facts(r):
-    """채팅 의견에 쓸 값. 금액은 원 단위 정수, 비율은 그대로다."""
+    """채팅 의견에 쓸 값. 예산 · 집행 금액은 원 단위 정수, 성과는 단위를 붙인 글자, 비율(rate · change · vs_target)은 % 글자다."""
     unit = r["outcome_unit"]
     out = {
         "target_month": r["target_month"], "as_of_date": r["as_of"].isoformat(),
@@ -359,8 +381,11 @@ def facts(r):
         "media": [{"media": m["media"], "mtd_daily": won(m["mtd_daily"]), "daily": won(m["daily"]),
                    "daily_change": fmt_pct(m["daily_change"], True), "signal": m["signal"],
                    "ratio": None if m["ratio"] is None else float(_dec(m["ratio"], "0.01"))} for m in r["media"]],
-        "not_in_plan": r["others"], "unspent": won(r["unspent"]), "warnings": r["warnings"],
+        "not_in_plan": r["others"], "not_in_plan_budget_left": won(r["others_budget_left"]),
+        "unspent": won(r["unspent"]), "warnings": r["warnings"],
     }
     if r["needed"]:
         out["needed_budget"] = {k: v for k, v in r["needed"].items()}
+    if r["needed_unavailable"]:
+        out["needed_budget_unavailable"] = r["needed_unavailable"]
     return out
