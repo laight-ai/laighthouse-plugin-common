@@ -233,6 +233,25 @@ def test_without_a_stored_budget_prepare_gives_no_amount_until_the_user_says_one
     assert (out["remaining_budget"], out["remaining_from"], out["start"]["target_budget"]) == (9_000_000, "user", 9_000_000)
 
 
+def test_a_month_that_has_ended_is_split_as_a_backtest_plan(tmp_path):
+    tmp = str(tmp_path)
+    save_inputs(tmp)
+    ended = ("--today", "2026-04-02", "--as-of", AS_OF)   # 4월에 3월 17일 기준으로 본다
+
+    # 서버는 끝난 달을 backtest 로만 다시 나눈다. 이번 달이면 붙이지 않는다.
+    assert run(tmp, "prepare.py", *ended)["start"]["backtest"] is True
+    assert "backtest" not in run(tmp, "prepare.py")["start"]
+
+    # 보고서도 그렇게 시작한 계획만 쓴다.
+    save(tmp, 3, "get_media_mix_plan", {"plan_id": "p-1"}, plan())
+    assert report(tmp, "--today", "2026-04-02") == {"missing_plan": True}
+    save(tmp, 4, "get_media_mix_plan", {"plan_id": "p-2"}, plan(backtest=True))
+    assert report(tmp, "--today", "2026-04-02")["facts"]["expected"] == "₩125,200,000"
+    # 이번 달의 보고서는 backtest 계획을 쓰지 않는다(p-1 을 쓴다).
+    save(tmp, 5, "get_media_mix_plan", {"plan_id": "p-3"}, plan(backtest=True, status="failed"))
+    assert report(tmp)["facts"]["expected"] == "₩125,200,000"
+
+
 def test_dates_that_cannot_be_adjusted_are_refused(tmp_path):
     tmp = str(tmp_path)
     assert "끝난 날" in run(tmp, "prepare.py", "--as-of", TODAY, code=2)

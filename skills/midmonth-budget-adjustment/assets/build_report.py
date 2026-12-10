@@ -228,7 +228,7 @@ def main(argv=None):
         mm.sr.emit(cond)
         return 0
     as_of, mtd, goal, month_budget, outcome_target, remaining, recs = state
-    plan, errors = mm.find_plan(recs, as_of, a.cost, a.outcome, remaining)
+    plan, errors = mm.find_plan(recs, as_of, a.cost, a.outcome, remaining, today)
     if plan is None:
         mm.sr.emit({"missing_plan": True, **({"errors": errors} if errors else {})})
         return 0

@@ -177,10 +177,18 @@ def targets(text):
 
 
 # ── 계획 ────────────────────────────────────────────────────────────────
-def plan_call(brand, as_of, cost_metric, outcome_metric, remaining):
-    return {"tool": "start_media_mix_plan", "brand_name": brand, "target_month": month_of(as_of),
+def ended_month(as_of, today):
+    """기준일이 이미 끝난 달의 날인가. 서버는 끝난 달을 backtest 로만 다시 나눈다."""
+    return month_of(as_of) != month_of(today)
+
+
+def plan_call(brand, as_of, cost_metric, outcome_metric, remaining, today):
+    call = {"tool": "start_media_mix_plan", "brand_name": brand, "target_month": month_of(as_of),
             "as_of_date": as_of.isoformat(), "cost_metric": cost_metric, "outcome_metric": outcome_metric,
             "target_budget": remaining}
+    if ended_month(as_of, today):
+        call["backtest"] = True
+    return call
 
 
 def has_result(plan):
@@ -197,9 +205,10 @@ def plan_error(plan):
     return (plan.get("latest_revision") or {}).get("error") or plan.get("error")
 
 
-def find_plan(recs, as_of, cost_metric, outcome_metric, remaining):
+def find_plan(recs, as_of, cost_metric, outcome_metric, remaining, today):
     """(쓸 계획 또는 None, [조회 오류 응답]). 그 달 · 기준일 · 두 지표 · 남은 기간 예산이 같고 매체를 빼지 않은 계획 가운데
-    결과가 있는 것 > 끝내 실패한 것, 그다음 나중에 저장된 것. 계산 중인 것은 고르지 않는다.
+    결과가 있는 것 > 끝내 실패한 것, 그다음 나중에 저장된 것. 계산 중인 것은 고르지 않는다. 끝난 달이면 backtest 계획만,
+    이번 달이면 backtest 가 아닌 계획만 본다(plan_call 이 시작하는 계획과 같다).
 
     잔여 예산 채우기를 껐거나 반영 중인 피드백이 있는 계획도 고르지 않는다: 예산별 예상 성과(budget_response)는 채운 배분을
     피드백 없이 센 것이라, 그런 계획의 배분으로 낸 월말 예상과 서로 맞지 않는다."""
@@ -222,7 +231,8 @@ def find_plan(recs, as_of, cost_metric, outcome_metric, remaining):
             continue
         same = (req.get("target_month") == month_of(as_of) and str(req.get("as_of_date") or "")[:10] == as_of.isoformat()
                 and req.get("cost_metric") == cost_metric and req.get("outcome_metric") == outcome_metric
-                and req.get("target_budget") == remaining and not req.get("excluded_media") and not req.get("backtest")
+                and req.get("target_budget") == remaining and not req.get("excluded_media")
+                and bool(req.get("backtest")) == ended_month(as_of, today)
                 and plan.get("fill_remainder") is True
                 and not any(c.get("state") == "active" for c in plan.get("claims") or []))
         state = 2 if has_result(plan) else 1 if gave_up(plan) else 0

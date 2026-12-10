@@ -81,7 +81,7 @@ def conditions(a, today):
         "no_spend_media": [{"media": name, "budget": mm.won(budget)}
                            for name, budget in sorted(no_spend.items(), key=lambda kv: -kv[1])],
         "remaining_without_no_spend_media": without if without is not None and without > 0 else None,
-        "start": None if remaining is None else mm.plan_call(a.brand, as_of, a.cost, a.outcome, remaining),
+        "start": None if remaining is None else mm.plan_call(a.brand, as_of, a.cost, a.outcome, remaining, today),
     }
     return out, (as_of, mtd, goal, month_budget, outcome_target, remaining, recs)
 

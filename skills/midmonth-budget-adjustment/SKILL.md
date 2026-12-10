@@ -68,6 +68,8 @@ metadata:
    - `missing` 이 나오면 항목마다 `tool` 에 적힌 도구를 나머지 인자 그대로 부른다(한 메시지에서 함께, 응답은 훑어보지 않는다).
      `get_ad_performance`(`metrics` · `filters` 는 넣지 않는다)와 `get_target_progress_v2` 가 온다. 그리고 같은 명령을 다시 실행한다.
      다시 실행해도 같은 `missing` 이면 실패 6.
+   - 기준일이 이미 끝난 달의 날이면 출력의 `start` 에 `backtest: true` 가 붙는다. 서버가 끝난 달은 점검용으로만 다시 나누기 때문이다.
+     7번에서 그대로 넘긴다.
    - `errors` 가 나오면 그 메시지로 「실패하면」의 맞는 안내를 한다.
    - 종료 코드 2면 stderr 메시지를 쉬운 말로 전하고 멈춘다(끝나지 않은 날, 그 달의 마지막 날, 그 달에 집행한 광고비 없음, 남은 금액 없음).
 3. **월 예산을 정한다.** 출력의 `month_budget` 이 null 이면 정해 둔 월 예산이 없는 것이다. 이번 달 총예산(Net)이나 남은 기간에 쓸 금액을 여쭙고,
@@ -94,7 +96,8 @@ metadata:
      빼겠다고 하면 `--remaining <remaining_without_no_spend_media>` 를 붙여 2번을 다시 한 뒤 표를 다시 보인다.
 6. **이미 계산한 결과가 있는지 본다.** `list_media_mix_plans(brand_name)` 를 1회 부른다(도구가 없으면 건너뛴다). 아래를 모두 만족하는 계획이
    있으면 새로 계산하지 않고 8번에서 그 `plan_id` 를 쓴다(여럿이면 목록에서 가장 앞, 곧 가장 최근 것). 없으면 7번으로 간다.
-   - `request` 의 `target_month` · `as_of_date` · 두 지표 · `target_budget` 이 2번 출력의 `start` 와 같고 `excluded_media` 가 비어 있다
+   - `request` 의 `target_month` · `as_of_date` · 두 지표 · `target_budget` · `backtest`(`start` 에 없으면 false)가 2번 출력의 `start` 와
+     같고 `excluded_media` 가 비어 있다
    - `fill_remainder` 가 true 이고 `claims_in_effect` 가 0 이다(피드백을 넣었거나 잔여 예산 채우기를 끈 계획은 쓰지 않는다)
    - `latest_revision.status` 가 `succeeded` · `pending` · `running` 이거나 `latest_revision.number` 가 1 이상이다(실패 · 취소로 끝난 계획은
      다시 쓰지 않고 새로 계산한다)
