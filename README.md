@@ -19,6 +19,7 @@
 | `skills/naver-blog`·`naver-news`·`naver-search`·`weather-impact` | 세 플러그인 |
 | `skills/nextmonth-budget-planning` | 세 플러그인 |
 | `skills/media-mix-backtest-check` — 예산안 백테스트 타당성 점검(저장 응답을 읽어 판정 · HTML 작성. `saved_responses.py` 를 쓴다) | 세 플러그인 |
+| `skills/midmonth-budget-adjustment` — 월중 예산 조정: 이번 달 남은 날의 예산을 다시 배분하고 월말 예상 성과 · 목표에 필요한 예산 범위를 보인다(저장 응답을 읽어 계산 · HTML 작성. `saved_responses.py` 를 쓴다. report-backend 의 `start_media_mix_plan(as_of_date)` 가 필요하다) | 세 플러그인 |
 | `skills/app-guide` — 라이트하우스 웹 화면 사용법 안내(스크립트 없음) | 세 플러그인 |
 | `skills/owned-media-metrics` — 매체(TikTok·YouTube·Instagram·Facebook)별 수집 중인 오가닉 지표 목록을 채팅 표로 안내(스크립트·MCP 없음, 근거는 laighthouse-elt 커넥터의 `capability_manifest.yaml`) | analytics·agency |
 | `skills/ad-preview-links` — 브랜드 광고의 미리보기 링크(Meta 공유 링크, Google Ads 미리보기 링크)를 광고별 채팅 표로 안내(스크립트 없음, MCP `get_ad_preview_links`를 쓴다) | analytics·agency |
