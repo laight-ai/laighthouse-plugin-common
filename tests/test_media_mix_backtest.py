@@ -545,6 +545,15 @@ def test_a_plan_with_excluded_media_is_not_used(tmp_path):
     assert run(tmp, "build_report.py", "--months", "2026-10")["missing_plans"] == ["2026-10"]
 
 
+def test_a_plan_of_the_remaining_days_of_a_month_is_not_used(tmp_path):
+    # 달 중간에서 남은 날만 다시 나눈 계획은 backtest 로 시작했어도 한 달의 예산안이 아니다
+    tmp = str(tmp_path)
+    save(tmp, 1, "get_ad_performance", ad_call("2025-09-01", "2026-10-31"), envelope())
+    p = plan("2026-10")
+    save(tmp, 2, "get_media_mix_plan", {"plan_id": "b"}, {**p, "request": {**p["request"], "as_of_date": "2026-10-17"}})
+    assert run(tmp, "build_report.py", "--months", "2026-10")["missing_plans"] == ["2026-10"]
+
+
 def test_a_plan_with_the_same_budget_wins_but_another_budget_is_not_lost(tmp_path):
     # 총예산이 같은 계획을 먼저 쓴다. 그 달 실적이 다시 받은 응답에서 1원 달라져도 계획을 버리지 않는다
     tmp = str(tmp_path)

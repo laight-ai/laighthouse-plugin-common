@@ -173,6 +173,8 @@ def plans(recs, cost_metric, outcome_metric, budgets):
             continue
         if req.get("excluded_media"):
             continue
+        if req.get("as_of_date"):   # 달 중간에서 남은 날만 다시 나눈 계획은 한 달의 예산안이 아니다
+            continue
         if plan.get("fill_remainder") is False:   # 잔여 예산을 채우지 않은 배분은 점검 기준(채운 배분)과 다르다
             continue
         state = 2 if has_result(plan) else 1 if gave_up(plan) else 0
