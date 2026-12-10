@@ -6,7 +6,7 @@ description: >
   매체별 배분을 업무 지침의 세 기준(효율 추세와 예산 방향 · 과거 변동폭 · 전년 동월 흐름)으로 판정하고, 기준 초과 판정마다 포화 · 프로모션으로
   설명되는지 적은 HTML 보고서를 만든다. 대상 달의 실제 성과는 참고용 「예측 vs 실제」 표로만 보인다(uplift 검증이 아니다).
 metadata:
-  version: "6.2.0"
+  version: "6.2.1"
 ---
 
 > ⚡ thinking은 짧게. 지표 고르기 → `prepare.py` → 광고 성과 1회 → 대상 달 확인 → 예산안 계산(달마다) → `build_report.py`(프로모션 · 효율 곡선 1회씩) → 분석 글을 붙여 다시 실행 → 게시, 이 순서로만 진행한다.
@@ -80,7 +80,8 @@ metadata:
    이대로 맞으면 '진행'이라고 답해 주세요. 다른 달을 보고 싶으시면 말씀해 주세요."라고 묻는다. 달을 바꾸면 그 달로 2번을 다시 한다.
 4. **이미 계산한 결과가 있는지 본다.** `list_media_mix_plans(brand_name)` 를 1회 부른다(도구가 없으면 건너뛴다). 아래를 모두 만족하는 계획이 있으면
    그 달은 새로 계산하지 않고 6번에서 그 `plan_id` 를 쓴다(여럿이면 `succeeded` 인 것, 그다음 최근 것).
-   - `request` 의 대상 달 · 두 지표가 같고, `target_budget` 이 3번 표의 총예산과 같고, `backtest` 가 true 이고, `excluded_media` 가 비었다
+   - `request` 의 대상 달 · 두 지표가 같고, `target_budget` 이 3번 표의 총예산과 같고, `backtest` 가 true 이고, `excluded_media` 가 비었고, `as_of_date` 가 없다
+     (`as_of_date` 가 있으면 달 중간에서 남은 날만 다시 나눈 계획이라 쓰지 않는다)
    - `fill_remainder` 가 true 다(목록에 이 값이 없으면 재사용하지 않는다)
    - `latest_revision.status` 가 `succeeded` · `pending` · `running` 이거나, `latest_revision.number` 가 1 이상이다(앞 판 결과가 남아 있다).
      `number` 가 0 이고 `pending` · `running` 이면 아직 계산 중이니 6번에서 기다린다
