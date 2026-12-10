@@ -58,22 +58,24 @@ metadata:
 
 1. **지표를 정한다.** `list_media_mix_metrics(brand_name)` → 비용 지표 후보 `cost_metrics`, 성과 지표 후보 `outcome_metrics`(각 `{name, unit}`).
    비용 · 성과 지표를 하나씩(서로 다르게) 고른다. 사용자가 말하지 않았으면 묻는다. 고를 수 있는 지표가 하나뿐인 쪽은 그 지표를 쓰고 묻지 않는다.
-   성과 지표는 월 목표를 세운 지표(보통 매출)로 고른다 — 다른 지표를 고르면 5번 표에서 목표를 사용자에게 확인한다.
+   성과 지표는 월 목표를 세운 지표(보통 매출)로 고른다. 고른 성과 지표의 `unit` 을 2번 명령의 `--outcome-unit` 에 그대로 준다(없으면 `''`).
+   저장된 월 목표는 매출 목표라, 단위가 금액(₩)이 아닌 지표를 고르면 스크립트가 그 목표를 쓰지 않는다 — 4번에서 그 지표의 목표를 여쭙는다.
    에러(권한 · 미디어믹스 꺼짐 · 마트 없음)는 그대로 전하고 멈춘다.
 2. **조건을 계산한다.** 기준일은 실적을 읽을 마지막 날이다. 사용자가 말하지 않으면 어제이고, 말했으면 `--as-of 2026-03-17` 을 붙인다.
    ```
-   python3 assets/prepare.py --brand '<브랜드>' --cost '<비용 지표>' --outcome '<성과 지표>' [--as-of YYYY-MM-DD]
+   python3 assets/prepare.py --brand '<브랜드>' --cost '<비용 지표>' --outcome '<성과 지표>' --outcome-unit '<성과 지표의 unit>' [--as-of YYYY-MM-DD]
    ```
    - `missing` 이 나오면 항목마다 `tool` 에 적힌 도구를 나머지 인자 그대로 부른다(한 메시지에서 함께, 응답은 훑어보지 않는다).
      `get_ad_performance`(`metrics` · `filters` 는 넣지 않는다)와 `get_target_progress_v2` 가 온다. 그리고 같은 명령을 다시 실행한다.
      다시 실행해도 같은 `missing` 이면 실패 6.
    - `errors` 가 나오면 그 메시지로 「실패하면」의 맞는 안내를 한다.
-   - 종료 코드 2면 stderr 메시지를 쉬운 말로 전하고 멈춘다(끝나지 않은 날, 그 달의 마지막 날, 그 달 실적 없음, 남은 금액 없음).
+   - 종료 코드 2면 stderr 메시지를 쉬운 말로 전하고 멈춘다(끝나지 않은 날, 그 달의 마지막 날, 그 달에 집행한 광고비 없음, 남은 금액 없음).
 3. **월 예산을 정한다.** 출력의 `month_budget` 이 null 이면 정해 둔 월 예산이 없는 것이다. 이번 달 총예산(Net)이나 남은 기간에 쓸 금액을 여쭙고,
    답에 따라 `--month-budget <원>` 또는 `--remaining <원>` 을 붙여 2번 명령을 다시 실행한다.
    사용자가 처음부터 "예산이 X로 바뀌었다" · "남은 기간에 Y만 쓰겠다"고 했으면 값이 있어도 그 인자를 붙인다.
 4. **목표를 정한다.** `outcome_target` 이 null 이어도 진행할 수 있다(목표 대비 판정과 필요한 예산만 빠진다). 사용자가 목표를 말했으면
    `--target <값>` 을 붙여 다시 실행한다. Gross 기준 목표만 아는 경우에는 Net으로 바꾼 값을 여쭙는다(환산해 주지 않는다).
+   성과 지표의 단위가 금액이 아니어서 null 이면 그 지표의 이번 달 목표가 있는지 한 번 여쭙는다(없다고 하면 목표 없이 진행한다).
 5. **조건을 보여 주고 동의를 받는다.** 사용자가 모두 말했어도 건너뛰지 않는다. 2번 출력으로 아래 표를 만든다.
 
    | 항목 | 값 |
@@ -86,8 +88,16 @@ metadata:
 
    표 위에 지표(`{비용 지표} · {성과 지표}`)를 적고, 표 아래에 "금액은 VAT 제외 Net입니다. 남은 기간에 쓸 금액을 남은 {days_left}일에 매체별로 나눕니다.
    이대로 맞으면 '진행'이라고 답해 주세요."라고 묻는다. 값을 바꾸면 3 · 4번의 인자로 2번을 다시 한다.
-6. **이미 계산한 결과가 있는지 본다.** `list_media_mix_plans(brand_name)` 를 1회 부른다(도구가 없으면 건너뛴다). `request` 의 `target_month` ·
-   `as_of_date` · 두 지표 · `target_budget` 이 2번 출력의 `start` 와 같고 `excluded_media` 가 빈 계획이 있으면 새로 계산하지 않고 8번에서 그 `plan_id` 를 쓴다.
+   - `no_spend_media` 가 비어 있지 않으면 묻기 전에 알린다: "예산은 있지만 이번 달에 집행이 없는 매체가 있습니다: {매체}({budget}).
+     이 예산도 남은 기간에 쓸 금액에 들어 있어, 그대로 두면 집행 중인 매체들에 나뉩니다." `remaining_without_no_spend_media` 가 null 이
+     아니면 "이 매체들의 예산을 빼면 남은 기간에 쓸 금액은 {remaining_without_no_spend_media}입니다. 어느 쪽으로 할까요?"라고 여쭙고,
+     빼겠다고 하면 `--remaining <remaining_without_no_spend_media>` 를 붙여 2번을 다시 한 뒤 표를 다시 보인다.
+6. **이미 계산한 결과가 있는지 본다.** `list_media_mix_plans(brand_name)` 를 1회 부른다(도구가 없으면 건너뛴다). 아래를 모두 만족하는 계획이
+   있으면 새로 계산하지 않고 8번에서 그 `plan_id` 를 쓴다(여럿이면 목록에서 가장 앞, 곧 가장 최근 것). 없으면 7번으로 간다.
+   - `request` 의 `target_month` · `as_of_date` · 두 지표 · `target_budget` 이 2번 출력의 `start` 와 같고 `excluded_media` 가 비어 있다
+   - `fill_remainder` 가 true 이고 `claims_in_effect` 가 0 이다(피드백을 넣었거나 잔여 예산 채우기를 끈 계획은 쓰지 않는다)
+   - `latest_revision.status` 가 `succeeded` · `pending` · `running` 이거나 `latest_revision.number` 가 1 이상이다(실패 · 취소로 끝난 계획은
+     다시 쓰지 않고 새로 계산한다)
 7. **계산을 시작한다.** 2번 출력의 `start` 에서 `tool` 을 뺀 인자 그대로 `start_media_mix_plan` 을 부른다. 「사용자에게 말할 때」대로 시작을 알린다.
    - 도구가 `as_of_date` 인자를 모른다고 거절하면 실패 1.
    - `Unknown brand` 면 실패 2, 권한 · 미디어믹스 꺼짐 · 마트 없음이면 실패 3.
@@ -96,7 +106,7 @@ metadata:
    `python3 -c "import time; time.sleep(30)"` 로 기다렸다가 다시 부른다. 30분이 넘으면 「사용자에게 말할 때」대로 여쭙는다.
 9. **보고서를 만든다.** 2번에 준 인자에 `--as-of`(출력의 `as_of_date`)와 `--remaining`(출력의 `remaining_budget`)을 더한다.
    ```
-   python3 assets/build_report.py --brand '<브랜드>' --cost '<비용 지표>' --outcome '<성과 지표>' --as-of <as_of_date> --remaining <remaining_budget> [--month-budget …] [--target …]
+   python3 assets/build_report.py --brand '<브랜드>' --cost '<비용 지표>' --outcome '<성과 지표>' --outcome-unit '<성과 지표의 unit>' --as-of <as_of_date> --remaining <remaining_budget> [--month-budget …] [--target …]
    ```
    - `missing_plan` 이 나오면 `get_media_mix_plan` 을 한 번 더 부르고 다시 실행한다. 그래도 나오면, `errors` 가 있으면 그 메시지로 「실패하면」의
      맞는 안내를 하고 멈춘다. 없으면 실패 6.
@@ -116,9 +126,11 @@ metadata:
 - `needed_budget`(목표가 있을 때만): 월말 예상이 목표에 닿는 남은 기간 예산. `expected` 는 예상대로일 때, `optimistic` · `pessimistic` 은 남은 기간 성과가
   15% 높을 때 · 낮을 때다. 각 `{where, budget}` — `inside` 는 그 금액, `below` 는 계산한 가장 작은 예산(`budget`)에서도 이미 닿음,
   `above` 는 계산한 범위(`range`) 안에서 닿지 않음(더 쓰면 닿는다는 뜻이 아니다 — 그 위는 모델이 모르는 구간이다)
+- `needed_budget_unavailable`(목표가 있는데 `needed_budget` 이 없을 때만): 필요한 예산을 계산하지 못한 까닭. 그 문장을 그대로 전한다
 - `media`: 매체마다 지금까지 하루 평균(`mtd_daily`) → 남은 기간 하루 평균(`daily`)과 증감(`daily_change`), 이번 달 성과 수준(`signal`: 높음 · 낮음 ·
   평소 수준 · 판단 보류, `ratio` 는 실제 성과 ÷ 곡선 예측)
-- `not_in_plan`: 이번 달에 집행했지만 계획에 없는 매체 · `unspent`: 배분하지 못한 금액 · `warnings`: 계산이 남긴 경고(그대로 전한다)
+- `not_in_plan`: 이번 달에 집행했지만 계획에 없는 매체 · `not_in_plan_budget_left`: 그 매체들에 정해 둔 예산에서 아직 쓰지 않은 금액(없으면 0)
+- `unspent`: 배분하지 못한 금액 · `warnings`: 계산이 남긴 경고(그대로 전한다)
 
 ## 실패하면
 
@@ -148,6 +160,8 @@ metadata:
 - 금액은 ₩와 천 단위 쉼표로 쓴다. 월 예산이 없으면 소진율을, 목표가 없으면 "목표 대비 …" 부분과 `{필요한 예산 줄}` 을 뺀다.
 - `{필요한 예산 줄}`: `needed_budget` 으로 한 줄. 예: "목표에 닿으려면 남은 기간에 ₩15,875,000쯤(성과가 15% 높으면 ₩14,000,000 이하, 낮으면 ₩19,502,674) 필요합니다."
   `expected.where` 가 `above` 면 "계산한 범위(₩… ~ ₩…) 안에서는 목표에 닿지 않습니다. 그 위는 써 본 적 없는 금액대라 예측하지 못합니다."
+  `needed_budget` 이 없고 `needed_budget_unavailable` 이 있으면 그 문장을 이 줄에 쓴다.
 - `{눈여겨볼 매체 줄}`: `signal` 이 높음 · 낮음인 매체가 있으면 "이번 달 성과가 평소보다 높은 매체: … · 낮은 매체: … (배분에는 반영하지 않았습니다)." 없으면 줄을 뺀다.
 - `not_in_plan` 이 있으면 한 줄을 더한다: "계획에 없는 매체: {매체} — 이번 달에 집행했지만 배분 대상이 아닙니다."
+  `not_in_plan_budget_left` 가 0보다 크면 이어 적는다: "이 매체들의 남은 예산 {not_in_plan_budget_left}이 남은 기간에 쓸 금액에 들어 있으면 다른 매체에 배분됐습니다."
 - 오차 범위가 잠정값이라는 말을 한 번 붙인다. "달성합니다 · 못 합니다", "예산을 옮겨야 합니다"는 쓰지 않는다.

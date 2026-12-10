@@ -2,8 +2,8 @@
 """월중 예산 조정 보고서: 저장된 MTD 광고 성과 · 목표 · get_media_mix_plan 응답 → HTML 보고서와 채팅 의견에 쓸 값.
 
 사용법:
-  python3 assets/build_report.py --brand <브랜드> --cost <비용 지표> --outcome <성과 지표> --as-of YYYY-MM-DD \
-      --remaining <남은 기간에 쓸 금액, Net 원> [--month-budget <월 예산>] [--target <월 성과 목표>] [--out <경로.html>]
+  python3 assets/build_report.py --brand <브랜드> --cost <비용 지표> --outcome <성과 지표> --outcome-unit <단위> \
+      --as-of YYYY-MM-DD --remaining <남은 기간에 쓸 금액, Net 원> [--month-budget <월 예산>] [--target <월 성과 목표>] [--out <경로.html>]
 
 인자는 prepare.py 에 준 것과 같게 준다(--remaining 은 prepare.py 가 낸 remaining_budget).
 
@@ -90,6 +90,9 @@ def status_card(r, out):
     if r["others"]:
         body += (f"<p class='sub'>이번 달에 집행했지만 계획에 없는 매체: {esc(', '.join(r['others']))} "
                  "(학습 기간에 비용이 없었거나 계획에서 뺀 매체입니다. 집행과 성과 합계에는 들어 있습니다.)</p>")
+        if r["others_budget_left"] >= 1:
+            body += (f"<p class='sub'>이 매체들에 정해 둔 예산에서 아직 쓰지 않은 금액은 {esc(mm.fmt_won(r['others_budget_left']))}입니다. "
+                     "남은 기간에 쓸 금액을 월 예산에서 집행을 빼서 구했다면 이 금액도 계획의 매체들에 배분됐습니다.</p>")
     return card("① 이번 달 현황", f"{mm.label(r['target_month'])} 1일 ~ {mm.day_label(r['as_of'])} 실적", body)
 
 
@@ -157,6 +160,8 @@ def needed_card(r, out):
                  f"<li>계산한 범위: {span}</li></ul>")
     elif not r["outcome_target"]:
         body += "<p>정해 둔 월 목표가 없어 필요한 예산은 계산하지 않았습니다. 아래 표로 예산별 예상 성과만 보입니다.</p>"
+    else:
+        body += f"<p>{esc(r['needed_unavailable'])}</p>"
     head = [("남은 기간 예산", True), ("지금 계획 대비", True), ("배분한 금액", True), ("월 집행 합계", True), ("월말 예상 성과", True)] + (
         [("목표 대비", True)] if r["outcome_target"] else []) + [("비고", False)]
     rows = []
@@ -170,7 +175,8 @@ def needed_card(r, out):
         rows.append(("now" if p["ratio"] == 1 else "" if p["known"] else "muted", cells + [esc(note)]))
     body += table(head, rows)
     body += ("<p class='sub'>남은 기간 예산만 바꿔 같은 방식으로 다시 배분한 결과입니다. 「써 본 적 없는 금액대」부터는 모델이 예산을 다 "
-             "배정하지 못해 성과가 더 늘지 않는 것처럼 보이지만, 한계가 아니라 모르는 구간입니다. 필요한 예산은 그 아래 점들로만 계산했습니다.</p>")
+             "배정하지 못해 성과가 더 늘지 않는 것처럼 보이지만, 한계가 아니라 모르는 구간입니다."
+             + (" 필요한 예산은 그 아래 점들로만 계산했습니다." if r["needed"] else "") + "</p>")
     return card("④ 목표에 필요한 예산", "남은 기간 예산을 바꾸면 월말 성과가 얼마나 달라지는지", body)
 
 
@@ -215,7 +221,7 @@ def main(argv=None):
         if not a.as_of or a.remaining is None:
             raise ValueError("--as-of 와 --remaining 을 prepare.py 가 낸 값 그대로 준다")
         cond, state = prepare.conditions(a, today)
-    except (ValueError, SystemExit) as exc:
+    except ValueError as exc:
         print(exc, file=sys.stderr)
         return 2
     if state is None:
