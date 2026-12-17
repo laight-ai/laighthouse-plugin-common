@@ -37,7 +37,7 @@ VERDICT = {
     "explore_increase": "판단 보류 — 늘려 보는 시험 제안",
     "explore_decrease": "판단 보류 — 줄여 보는 시험 제안",
 }
-SEASON = {"deep_winter": "한겨울", "winter": "겨울", "transition": "환절기", "summer": "여름", "deep_summer": "한여름"}
+SEASON = {"winter": "겨울", "transition": "환절기", "summer": "여름"}
 EXCLUDED = {"few_spend_days": "앞뒤 구간에 광고비를 쓴 날이 10일 미만", "zero_revenue": "앞뒤 구간 중 매출이 0 이하",
             "flat_revenue": "매출이 변하지 않아 범위를 낼 수 없음"}
 FEE_BASIS = {"net": "Net(대행 수수료 제외)", "gross": "Gross(대행 수수료 포함)"}
@@ -195,14 +195,14 @@ def exploration_facts(x):
 
 
 def season_facts(chart):
-    winters, summers = chart["deep_winters"], chart["deep_summers"]
+    winters, summers = chart["winters"], chart["summers"]
     comparable = winters >= 2 and summers >= 2
     note = None if comparable else (
-        "이 기간에 한겨울이 {}번, 한여름이 {}번 들어 있습니다. 같은 계절이 두 번 이상 있어야 계절 차이와 캠페인 자체의 변화(자리 잡기 · 운영 변경)를 "
+        "이 기간에 겨울이 {}번, 여름이 {}번 들어 있습니다. 같은 계절이 두 번 이상 있어야 계절 차이와 캠페인 자체의 변화(자리 잡기 · 운영 변경)를 "
         "구분할 수 있으므로, 계절 때문이라고 말하지 않습니다.".format(winters, summers))
     rows = [{"season": SEASON[s["season"]], "spend_days": s["spend_days"], "avg_daily_cost": won(s["avg_daily_cost"]),
              "roas": pct(s["roas"])} for s in chart["seasons"]]
-    return {"deep_winters": winters, "deep_summers": summers, "comparable": comparable, "note": note, "rows": rows}
+    return {"winters": winters, "summers": summers, "comparable": comparable, "note": note, "rows": rows}
 
 
 def facts(d):
@@ -307,7 +307,7 @@ def page(d, f):
             explore += "<div class=note><ul>{}</ul></div>".format("".join("<li>{}</li>".format(esc(t)) for t in x["cautions"]))
         explore = card("시험 제안", "판단할 근거가 모자랄 때, 예산을 잠시 바꿔 보고 결과를 읽는 법", explore)
     caveat = "<p class=caveat>{}</p>".format(esc(f["seasons"]["note"])) if f["seasons"]["note"] else ""
-    chart_data = {"daily": d["chart"]["daily"], "monthly": d["chart"]["monthly"],
+    chart_data = {"daily": d["chart"]["daily"],
                   "events": [{"n": i, "day": e["change_date"], "used": not e["excluded"],
                               "b": [e["before"]["avg_daily_cost"], e["before"]["roas"]],
                               "a": [e["after"]["avg_daily_cost"], e["after"]["roas"]],
@@ -318,7 +318,7 @@ def page(d, f):
     body = (card("판정", "목표 수치 없이 증분 ROAS 100% · 탄력성 1 두 기준으로만 정합니다", verdict) + change + explore
             + card("광고비와 ROAS", "점 하나 = 하루 · 두 축 모두 로그 눈금 · 색은 계절",
                    LEGEND + caveat + CHART) + card("예산 수준이 바뀐 때", "앞 14일과 뒤 14일의 하루 평균을 비교했습니다", events_table(d["events"]))
-            + card("계절별 요약", "1월 20일(한겨울) · 7월 21일(한여름)에서 며칠 떨어졌는지로 다섯 칸", season_table(f["seasons"]))
+            + card("계절별 요약", "1월 20일(겨울 한가운데)에서 며칠 떨어졌는지로 세 칸", season_table(f["seasons"]))
             + "<details class=card><summary>월별 표</summary><div class=card-body>{}</div></details>".format(monthly_table(d["chart"]))
             + "<details class=card><summary>일별 표</summary><div class=card-body>{}</div></details>".format(daily_table(d["chart"]))
             + "<ul class=notes>{}</ul>".format("".join("<li>{}</li>".format(n) for n in NOTES)))
@@ -335,9 +335,8 @@ NOTES = (
     "증분 ROAS = 뒤 구간과 앞 구간의 하루 평균 매출 차이 ÷ 하루 평균 광고비 차이 × 100. 추가로 쓴(아낀) 광고비 1원이 매출을 얼마나 더(덜) 냈는지입니다.",
     "탄력성 = 광고비가 1% 바뀔 때 매출이 몇 % 바뀌었는지. 1이면 매출이 광고비만큼 따라 움직였다는 뜻입니다.",
     "광고비가 0인 날은 ROAS를 계산할 수 없어 점에서 뺐습니다. 매출이 0인 날은 아래 「매출 0」 띠에 모았습니다.",
-    "월별 중심점은 그 달 하루 평균 광고비(광고비를 쓴 날 기준)와 그 달 ROAS(매출 합 ÷ 광고비 합)입니다. 점 색은 그 달 15일의 계절입니다.",
     "예산 변경 선분은 앞 14일과 뒤 14일의 평균 두 점을 잇습니다. 선분이 오른쪽 아래로 기울수록 추가 광고비의 효율이 낮았다는 뜻입니다.",
-    "봄과 가을은 모두 「환절기」 회색이라 서로 구분하지 않습니다. 어느 쪽인지는 월별 경로의 월 표시로 확인합니다.",
+    "봄과 가을은 모두 「환절기」 회색이라 서로 구분하지 않습니다. 어느 쪽인지는 점에 마우스를 올려 날짜로 확인합니다.",
 )
 
 LEGEND = """<div class=legend id=legend></div>"""
@@ -347,17 +346,17 @@ CHART = """<div class=chart-wrap id=wrap style="aspect-ratio: 960 / 600">
 <svg id=pathLayer viewBox="0 0 960 600" style="pointer-events:none"></svg>
 <svg id=overlay viewBox="0 0 960 600" style="pointer-events:none"></svg>
 <div class=tip id=tip></div></div>
-<div class=toggles><label><input type=checkbox id=tMonth checked> 월별 경로</label><label><input type=checkbox id=tEvent checked> 예산 변경</label></div>"""
+<div class=toggles><label><input type=checkbox id=tEvent checked> 예산 변경</label></div>"""
 
 TEMPLATE = """<!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>%TITLE% — 예산 방향</title>
 <style>
 .viz-root{color-scheme:light;--surface-0:#f5f6f8;--surface-1:#ffffff;--text-primary:#191919;--text-secondary:#666666;--grid:#e6e6e6;--axis:#b3b3b3;
---ev:#00b894;--s-w2:#1757ac;--s-w1:#84b9f3;--s-mid:#a6a6a6;--s-s1:#f29595;--s-s2:#b8292c;--up:#b8292c;--down:#1757ac;--note:#fff8e6;--note-b:#f3d58a}
+--ev:#00b894;--s-w:#1757ac;--s-mid:#a6a6a6;--s-s:#b8292c;--up:#b8292c;--down:#1757ac;--note:#fff8e6;--note-b:#f3d58a}
 @media (prefers-color-scheme: dark){:root:where(:not([data-theme="light"])) .viz-root{color-scheme:dark;--surface-0:#111111;--surface-1:#191919;
---text-primary:#efefef;--text-secondary:#9c9c9c;--grid:#2e2e2e;--axis:#555555;--ev:#00a888;--s-w2:#84b9f3;--s-w1:#1b64be;--s-mid:#6e6e6e;
---s-s1:#a8302f;--s-s2:#f29595;--up:#f29595;--down:#84b9f3;--note:#2a2410;--note-b:#6b5a1e}}
+--text-primary:#efefef;--text-secondary:#9c9c9c;--grid:#2e2e2e;--axis:#555555;--ev:#00a888;--s-w:#84b9f3;--s-mid:#6e6e6e;
+--s-s:#f29595;--up:#f29595;--down:#84b9f3;--note:#2a2410;--note-b:#6b5a1e}}
 body{margin:0}
 .viz-root{background:var(--surface-0);color:var(--text-primary);font:14px/1.55 'Pretendard Variable',Pretendard,-apple-system,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;min-height:100vh}
 .page{max-width:1040px;margin:0 auto;padding:24px 24px 64px}h1{margin:0 0 6px;font-size:22px}h2{margin:0;font-size:16px}
@@ -375,16 +374,13 @@ th{color:var(--text-secondary);font-weight:600}td.l,th.l{text-align:left}tr.mute
 .scale{display:inline-flex;gap:2px}.scale .cell{display:inline-flex;flex-direction:column;align-items:center;font-size:11px;color:var(--text-secondary)}
 .scale .bar{width:44px;height:10px}.scale .cell:first-child .bar{border-radius:5px 0 0 5px}.scale .cell:last-child .bar{border-radius:0 5px 5px 0}
 .key{display:inline-flex;align-items:center;gap:6px;color:var(--text-secondary)}
-.path-key{display:inline-block;width:22px;border-top:1.5px solid var(--text-primary);position:relative}
-.path-key::after{content:"";position:absolute;left:7px;top:-5px;width:7px;height:7px;border-radius:50%;border:1.5px solid var(--text-primary);background:var(--surface-1)}
 .ev-key{display:inline-block;width:22px;border-top:2px solid var(--ev)}
 .caveat{color:var(--text-secondary);font-size:12px;margin:0 0 8px}
 .chart-wrap{position:relative;max-width:960px}.chart-wrap canvas,.chart-wrap svg{position:absolute;inset:0;width:100%;height:100%}
 .grid line{stroke:var(--grid)}.axis text,.axis-label{fill:var(--text-secondary);font-size:11px}
 .ref{stroke:var(--axis);stroke-dasharray:4 4}.ref-label{fill:var(--text-secondary);font-size:11px}.zero-band{fill:var(--grid);opacity:.5}
-.month-path line{stroke:var(--text-primary);stroke-width:1.5;opacity:.75}.month-path circle{stroke:var(--text-primary);stroke-width:1.5}
-.month-path text,.events text{fill:var(--text-primary);font-size:10px;paint-order:stroke;stroke:var(--surface-1);stroke-width:3px}
-#arrow path{fill:var(--text-primary)}#evArrow path{fill:var(--ev)}
+.events text{fill:var(--text-primary);font-size:10px;paint-order:stroke;stroke:var(--surface-1);stroke-width:3px}
+#evArrow path{fill:var(--ev)}
 .events line{stroke:var(--ev);stroke-width:2}.events line.off{stroke:var(--axis);stroke-dasharray:4 3}
 .events rect{fill:var(--ev);stroke:var(--surface-1);stroke-width:2}.events rect.off{fill:var(--axis)}
 .hover-ring{fill:none;stroke:var(--text-primary);stroke-width:2}
@@ -398,8 +394,8 @@ th{color:var(--text-secondary);font-weight:600}td.l,th.l{text-align:left}tr.mute
 </div></div>
 <script>
 const D = %DATA%;
-const SEASONS = {deep_winter:["한겨울","--s-w2"],winter:["겨울","--s-w1"],transition:["환절기","--s-mid"],summer:["여름","--s-s1"],deep_summer:["한여름","--s-s2"]};
-const ORDER = ["transition","winter","summer","deep_winter","deep_summer"];
+const SEASONS = {winter:["겨울","--s-w"],transition:["환절기","--s-mid"],summer:["여름","--s-s"]};
+const ORDER = ["transition","winter","summer"];
 const W = 960, H = 600, M = {t:16, r:24, b:92, l:84}, ZERO_Y = H - M.b + 30, lg = Math.log10, NS = "http://www.w3.org/2000/svg";
 let colors = {}, xMin, xMax, yMin, yMax, drawn = [];
 const won = v => v >= 1e8 ? (v/1e8).toLocaleString(undefined,{maximumFractionDigits:1}) + "억" : v >= 1e4 ? Math.round(v/1e4).toLocaleString() + "만" : Math.round(v).toLocaleString();
@@ -411,8 +407,8 @@ const ticks = (lo, hi, mults) => { const out = []; for (let e = Math.floor(lg(lo
 const $ = id => document.getElementById(id);
 
 function fit() {
-  const costs = [...D.daily.map(p => p.cost), ...D.monthly.map(m => m.avg_daily_cost), ...D.events.flatMap(e => [e.b[0], e.a[0]])];
-  const roas = [...D.daily, ...D.monthly].map(p => p.roas).concat(D.events.flatMap(e => [e.b[1], e.a[1]])).filter(v => v > 0);
+  const costs = [...D.daily.map(p => p.cost), ...D.events.flatMap(e => [e.b[0], e.a[0]])];
+  const roas = D.daily.map(p => p.roas).concat(D.events.flatMap(e => [e.b[1], e.a[1]])).filter(v => v > 0);
   xMin = Math.min(...costs) / 1.5; xMax = Math.max(...costs) * 1.5;
   if (roas.length) { yMin = Math.min(...roas) / 1.4; yMax = Math.max(...roas) * 1.4; } else { yMin = 10; yMax = 1000; }
   if (yMax / yMin < 10) { const m = Math.sqrt(yMax * yMin); yMin = m / 3.2; yMax = m * 3.2; }
@@ -450,28 +446,16 @@ function draw() {
   canvas.width = Math.round(box.width * dpr); canvas.height = Math.round(box.height * dpr);
   const ctx = canvas.getContext("2d"); ctx.setTransform(dpr * sc, 0, 0, dpr * sc, 0, 0);
   drawAxes(); drawn = [];
-  const showMonth = $("tMonth").checked, showEvent = $("tEvent").checked;
+  const showEvent = $("tEvent").checked;
   const r = D.daily.length > 1000 ? 3 : 4.5;
-  ctx.globalAlpha = showMonth || showEvent ? 0.45 : 0.85;
+  ctx.globalAlpha = showEvent ? 0.45 : 0.85;
   for (const s of ORDER) {
     ctx.fillStyle = colors[s];
     for (const p of D.daily) { if (p.season !== s) continue; const x = X(p.cost), y = Y(p.roas); ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); drawn.push([x, y, p, "d"]); }
   }
   const layer = $("pathLayer"); layer.innerHTML = "";
   const defs = el("defs", {}, layer);
-  for (const [id, ref] of [["arrow", 10], ["evArrow", 10]]) { const mk = el("marker", {id, viewBox: "0 0 10 10", refX: ref, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse"}, defs); el("path", {d: "M0,1 L10,5 L0,9 z"}, mk); }
-  if (showMonth && D.monthly.length) {
-    const g = el("g", {class: "month-path"}, layer);
-    const pos = D.monthly.map(m => [X(m.avg_daily_cost), Y(m.roas)]);
-    for (let i = 1; i < pos.length; i++) arrowLine(g, pos[i - 1], pos[i], 7, {"marker-end": "url(#arrow)"});
-    const placed = [];
-    D.monthly.forEach((m, i) => { el("circle", {cx: pos[i][0], cy: pos[i][1], r: 6, fill: colors[m.season]}, g); drawn.push([pos[i][0], pos[i][1], m, "m"]); });
-    for (const i of [0, pos.length - 1, ...pos.keys()].filter((v, k, a) => a.indexOf(v) === k)) {
-      const lx = pos[i][0] + 8, ly = pos[i][1] - 8;
-      if (placed.some(([px, py]) => Math.abs(px - lx) < 34 && Math.abs(py - ly) < 13)) continue;
-      placed.push([lx, ly]); el("text", {x: lx, y: ly}, g, D.monthly[i].month.slice(2));
-    }
-  }
+  el("path", {d: "M0,1 L10,5 L0,9 z"}, el("marker", {id: "evArrow", viewBox: "0 0 10 10", refX: 10, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse"}, defs));
   if (showEvent && D.events.length) {
     const g = el("g", {class: "events"}, layer);
     for (const e of D.events) {
@@ -483,7 +467,7 @@ function draw() {
     }
   }
   const scale = `<span class=scale>${Object.entries(SEASONS).map(([k, [name]]) => `<span class=cell><span class=bar style="background:${colors[k]}"></span>${name}</span>`).join("")}</span>`;
-  $("legend").innerHTML = scale + `<span class=key><span class=path-key></span>월별 중심점 · 화살표는 시간 순서</span>`
+  $("legend").innerHTML = scale
     + (D.events.length ? `<span class=key><span class=ev-key></span>예산 변경(앞 14일 → 뒤 14일 평균, 회색 점선은 판정에서 뺀 것)</span>` : "");
   $("overlay").innerHTML = ""; $("tip").style.display = "none";
 }
@@ -492,15 +476,13 @@ function hover(e) {
   const wrap = $("wrap"), box = wrap.getBoundingClientRect(), sc = box.width / W, tip = $("tip"), overlay = $("overlay");
   const mx = (e.clientX - box.left) / sc, my = (e.clientY - box.top) / sc;
   const near = kind => { let best = null, bd = (10 / sc) ** 2; for (const h of drawn) { if (h[3] !== kind) continue; const d = (h[0] - mx) ** 2 + (h[1] - my) ** 2; if (d < bd) { bd = d; best = h; } } return best; };
-  const best = near("e") ?? near("m") ?? near("d");
+  const best = near("e") ?? near("d");
   overlay.innerHTML = "";
   if (!best) { tip.style.display = "none"; return; }
   const [x, y, p, kind] = best;
   el("circle", {class: "hover-ring", cx: x, cy: y, r: kind === "d" ? 6 : 9}, overlay);
   const roas = v => Math.round(v).toLocaleString() + "%";
-  tip.innerHTML = kind === "m"
-    ? `<b>${p.month}</b> · ${SEASONS[p.season][0]} · 광고비 쓴 날 ${p.spend_days}일<br>하루 평균 광고비 ${fmtWon(p.avg_daily_cost)}<br>월 광고비 ${fmtWon(p.cost)} · 월 매출 ${fmtWon(p.revenue)}<br><b>월 ROAS ${roas(p.roas)}</b>`
-    : kind === "e"
+  tip.innerHTML = kind === "e"
     ? `<b>E${p.n}</b> · ${p.day}에 바뀜${p.used ? "" : " (판정에서 뺌)"}<br>하루 광고비 ${fmtWon(p.b[0])} → ${fmtWon(p.a[0])}<br>ROAS ${roas(p.b[1])} → ${roas(p.a[1])}` + (p.inc ? `<br><b>증분 ROAS ${roas(p.inc.value)}</b> (${roas(p.inc.low)} ~ ${roas(p.inc.high)})` : "")
     : `<b>${p.date}</b> · ${SEASONS[p.season][0]}<br>광고비 ${fmtWon(p.cost)} · 매출 ${fmtWon(p.revenue)}<br><b>ROAS ${roas(p.roas)}</b>`;
   tip.style.display = "block";
@@ -511,7 +493,7 @@ function hover(e) {
 fit();
 $("wrap").addEventListener("mousemove", hover);
 $("wrap").addEventListener("mouseleave", () => { $("overlay").innerHTML = ""; $("tip").style.display = "none"; });
-$("tMonth").onchange = draw; $("tEvent").onchange = draw;
+$("tEvent").onchange = draw;
 window.addEventListener("resize", draw);
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
 draw();

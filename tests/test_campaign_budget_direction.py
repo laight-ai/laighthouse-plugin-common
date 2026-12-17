@@ -21,7 +21,7 @@ def window(first, last, cost, revenue):
 
 
 def response(code="increase", rule="revenue_kept_pace", usable=2, inc=(150.0, 120.0, 180.0), el=(1.1, 0.9, 1.3),
-             exploration=None, changes=(), deep_winters=2, deep_summers=2, recent_roas=250.0):
+             exploration=None, changes=(), winters=2, summers=2, recent_roas=250.0):
     """앞 14일 하루 100,000 → 뒤 14일 200,000, 매출 300,000 → 450,000인 사건 하나(증분 ROAS 150%)와 판정에서 뺀 사건 하나."""
     return {
         "campaign": {"brand": BRAND, "media": "메타", "campaign_name": CAMPAIGN, "start_date": "2025-01-01",
@@ -47,11 +47,11 @@ def response(code="increase", rule="revenue_kept_pace", usable=2, inc=(150.0, 12
         "exploration": exploration,
         "chart": {
             "daily": [{"date": "2026-03-02", "cost": 200_000.0, "revenue": 450_000.0, "roas": 225.0, "season": "transition"},
-                      {"date": "2026-07-20", "cost": 150_000.0, "revenue": 0.0, "roas": 0.0, "season": "deep_summer"}],
+                      {"date": "2026-07-20", "cost": 150_000.0, "revenue": 0.0, "roas": 0.0, "season": "summer"}],
             "monthly": [{"month": "2026-03", "spend_days": 31, "avg_daily_cost": 200_000.0, "cost": 6_200_000.0,
                          "revenue": 13_950_000.0, "roas": 225.0, "season": "transition"}],
             "seasons": [{"season": "transition", "spend_days": 31, "avg_daily_cost": 200_000.0, "roas": 225.0}],
-            "deep_winters": deep_winters, "deep_summers": deep_summers,
+            "winters": winters, "summers": summers,
         },
     }
 
@@ -136,6 +136,9 @@ def test_increase_writes_the_page_and_the_reason_with_the_pooled_ranges(tmp_path
     assert "<td class=l>늘림</td><td>₩100,000 → ₩200,000</td>" in page
     assert "<td class=l>줄임</td>" in page and "판정에 씀" in page
     assert '"events": [{"n": 1, "day": "2026-03-01", "used": true' in page
+    # 월별 값은 표로만 남고 차트에는 그리지 않는다
+    assert "<summary>월별 표</summary>" in page and '"monthly"' not in page and "월별 경로" not in page
+    assert 'const SEASONS = {winter:["겨울","--s-w"],transition:["환절기","--s-mid"],summer:["여름","--s-s"]};' in page
 
 
 def test_margin_line_splits_at_the_low_and_high_of_the_incremental_range(tmp_path):
@@ -329,9 +332,9 @@ def test_an_undecided_verdict_has_no_change(tmp_path):
 
 def test_one_pass_of_a_season_says_the_season_cannot_be_compared(tmp_path):
     tmp = str(tmp_path)
-    save(tmp, {}, response(deep_winters=1, deep_summers=2))
+    save(tmp, {}, response(winters=1, summers=2))
     s = run(tmp)["facts"]["seasons"]
-    assert s["comparable"] is False and s["note"].startswith("이 기간에 한겨울이 1번, 한여름이 2번 들어 있습니다.")
-    save(tmp, {}, response(deep_winters=2, deep_summers=2), n=2)
+    assert s["comparable"] is False and s["note"].startswith("이 기간에 겨울이 1번, 여름이 2번 들어 있습니다.")
+    save(tmp, {}, response(winters=2, summers=2), n=2)
     s = run(tmp)["facts"]["seasons"]
     assert s["comparable"] is True and s["note"] is None
