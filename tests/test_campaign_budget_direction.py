@@ -21,7 +21,7 @@ def window(first, last, cost, revenue):
 
 
 def response(code="increase", rule="revenue_kept_pace", usable=2, inc=(150.0, 120.0, 180.0), el=(1.1, 0.9, 1.3),
-             exploration=None, deep_winters=2, deep_summers=2, recent_roas=250.0):
+             exploration=None, changes=(), deep_winters=2, deep_summers=2, recent_roas=250.0):
     """앞 14일 하루 100,000 → 뒤 14일 200,000, 매출 300,000 → 450,000인 사건 하나(증분 ROAS 150%)와 판정에서 뺀 사건 하나."""
     return {
         "campaign": {"brand": BRAND, "media": "메타", "campaign_name": CAMPAIGN, "start_date": "2025-01-01",
@@ -43,6 +43,7 @@ def response(code="increase", rule="revenue_kept_pace", usable=2, inc=(150.0, 12
                      "incremental_roas": None if inc is None else {"value": inc[0], "low": inc[1], "high": inc[2]},
                      "elasticity": None if el is None else {"value": el[0], "low": el[1], "high": el[2]}},
         "verdict": {"code": code, "rule": rule},
+        "changes": list(changes),
         "exploration": exploration,
         "chart": {
             "daily": [{"date": "2026-03-02", "cost": 200_000.0, "revenue": 450_000.0, "roas": 225.0, "season": "transition"},
@@ -61,6 +62,11 @@ def explore(direction, step, cost, revenue, cautions=(), required_days=21, days=
             "baseline_daily_cost": cost, "baseline_daily_revenue": revenue, "test_daily_cost": cost * (1 + sign * step),
             "revenue_at_breakeven": revenue + sign * cost * step, "revenue_if_proportional": revenue * (1 + sign * step),
             "cautions": list(cautions)}
+
+
+def change(direction, step, daily_cost, basis=None, method="exploration_step", cautions=()):
+    return {"direction": direction, "method": method, "step": step, "current_daily_cost": 200_000.0, "daily_cost": daily_cost,
+            "basis_change_date": basis, "cautions": list(cautions)}
 
 
 def save(tmp, tool_input, resp, n=1):
@@ -204,6 +210,51 @@ def test_a_cut_test_above_100_roas_has_a_margin_band(tmp_path):
                            exploration=explore("decrease", 0.1, 100_000.0, 300_000.0)))
     assert run(tmp)["facts"]["exploration"]["reading"].startswith(
         "시험 기간 하루 평균 매출이 ₩290,000보다 많으면 줄인 예산이 낫고, ₩270,000 이하면 원래 예산이 낫습니다. 그 사이면 마진에 따라 다릅니다.")
+
+
+def test_a_change_taken_from_a_past_move_names_that_move_and_the_untried_level(tmp_path):
+    tmp = str(tmp_path)
+    # 지금 200,000에서 100% 올리면 400,000. 본보기는 응답의 첫 사건(2026-03-01, 100,000 → 200,000)이다.
+    save(tmp, {}, response(changes=[change("increase", 1.0, 400_000.0, "2026-03-01", "nearest_past_change",
+                                           ["beyond_tried_level"])]))
+    out = run(tmp)
+    (item,) = out["facts"]["change"]["items"]
+    assert item == {
+        "label": "하루 예산 100% 올리기",
+        "plan": "하루 광고비를 최근 14일 평균 ₩200,000에서 ₩400,000로 올려 씁니다.",
+        "source": "이 캠페인에서 2026-03-01에 하루 ₩100,000에서 ₩200,000로 올렸던 때와 같은 비율입니다. "
+                  "같은 방향으로 바꾼 때 가운데 바꾸기 전 광고비가 지금과 가장 가깝습니다.",
+        "cautions": ["₩400,000은 조회 기간에 14일 평균으로 써 본 적 없는 수준입니다. 결과가 과거와 다를 수 있습니다."]}
+    with open(out["out"], encoding="utf-8") as fh:
+        page = fh.read()
+    assert all(t in page for t in ("다음 변경폭", item["label"], item["plan"], item["source"], item["cautions"][0]))
+
+
+def test_a_margin_verdict_gives_one_change_for_each_direction(tmp_path):
+    tmp = str(tmp_path)
+    save(tmp, {}, response("depends_on_margin", "profitable_but_diminishing", inc=(200.0, 140.0, 260.0), el=(0.6, 0.4, 0.8),
+                           changes=[change("increase", 0.1, 220_000.0), change("decrease", 0.2, 160_000.0)]))
+    up, down = run(tmp)["facts"]["change"]["items"]
+    assert (up["label"], down["label"]) == ("하루 예산 10% 올리기", "하루 예산 20% 내리기")
+    assert down["plan"] == "하루 광고비를 최근 14일 평균 ₩200,000에서 ₩160,000로 내려 씁니다."
+    assert down["source"].startswith("지금과 비슷한 광고비에서 같은 방향으로 바꾼 적이 없어")
+
+
+def test_a_size_from_a_method_the_script_does_not_know_still_gives_the_amount(tmp_path):
+    tmp = str(tmp_path)
+    save(tmp, {}, response(changes=[change("increase", 0.15, 230_000.0, method="some_new_method")]))
+    (item,) = run(tmp)["facts"]["change"]["items"]
+    assert item["label"] == "하루 예산 15% 올리기" and item["source"] is None
+
+
+def test_an_undecided_verdict_has_no_change(tmp_path):
+    tmp = str(tmp_path)
+    save(tmp, {}, response("explore_increase", "inconclusive", inc=(130.0, 70.0, 190.0),
+                           exploration=explore("increase", 0.1, 100_000.0, 300_000.0)))
+    out = run(tmp)
+    assert out["facts"]["change"] is None
+    with open(out["out"], encoding="utf-8") as fh:
+        assert "다음 변경폭" not in fh.read()
 
 
 def test_one_pass_of_a_season_says_the_season_cannot_be_compared(tmp_path):

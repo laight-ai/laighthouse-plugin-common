@@ -111,6 +111,33 @@ def margin_line(d):
             "그 사이면 아직 판단할 수 없습니다. 평균 ROAS가 아니라 이 범위와 견줍니다.").format(pct(inc["low"]), pct(inc["high"]))
 
 
+def change_facts(d):
+    """방향이 정해졌을 때 다음 한 번의 변경폭. 「마진에 따라 다름」은 늘릴 때와 줄일 때를 하나씩 낸다."""
+    events = {e["change_date"]: e for e in d["events"]}
+    items = []
+    for c in d["changes"]:
+        verb = ("올리", "올려", "올렸") if c["direction"] == "increase" else ("내리", "내려", "내렸")
+        basis = events.get(c["basis_change_date"])
+        if basis:
+            source = ("이 캠페인에서 {}에 하루 {}에서 {}로 {}던 때와 같은 비율입니다. 같은 방향으로 바꾼 때 가운데 바꾸기 전 광고비가 지금과 가장 가깝습니다."
+                      .format(c["basis_change_date"], won(basis["before"]["avg_daily_cost"]), won(basis["after"]["avg_daily_cost"]), verb[2]))
+        elif c["method"] == "exploration_step":
+            source = "지금과 비슷한 광고비에서 같은 방향으로 바꾼 적이 없어, 시험할 때 쓰는 폭(10 · 20 · 30% 가운데 하나)으로 잡았습니다."
+        else:
+            source = None
+        cautions = []
+        if "beyond_tried_level" in c["cautions"]:
+            cautions.append("{}은 조회 기간에 14일 평균으로 써 본 적 없는 수준입니다. 결과가 과거와 다를 수 있습니다.".format(won(c["daily_cost"])))
+        items.append({"label": "하루 예산 {}% {}기".format(int(round(c["step"] * 100)), verb[0]),
+                      "plan": "하루 광고비를 최근 {}일 평균 {}에서 {}로 {} 씁니다.".format(
+                          d["current"]["recent_spend_days"], won(c["current_daily_cost"]), won(c["daily_cost"]), verb[1]),
+                      "source": source, "cautions": cautions})
+    if not items:
+        return None
+    return {"items": items, "next": "가장 알맞은 금액이 아니라 다음 한 번의 변경폭입니다. 바꾼 뒤 14일이 지나면 방향을 다시 확인하고, "
+                                    "한 번 더 바꾸려면 앞 변경에서 28일을 띄웁니다. 그래야 변경마다 효과를 따로 잴 수 있습니다."}
+
+
 def exploration_facts(x):
     if x is None:
         return None
@@ -171,6 +198,7 @@ def facts(d):
         "current": {"recent_spend_days": cur["recent_spend_days"], "recent_daily_cost": won(cur["recent_avg_daily_cost"]),
                     "recent_roas": pct(cur["recent_roas"]), "period_roas": pct(cur["period_roas"])},
         "events": {"usable": d["evidence"]["usable_events"], "listed": len(ev), "excluded": excluded},
+        "change": change_facts(d),
         "exploration": exploration_facts(d["exploration"]),
         "seasons": season_facts(d["chart"]),
         "monthly": [{"month": m["month"], "avg_daily_cost": won(m["avg_daily_cost"]), "roas": pct(m["roas"]),
@@ -239,6 +267,13 @@ def page(d, f):
                 "<div><span>조회 기간 ROAS</span><b>{}</b></div><div><span>판정에 쓴 예산 변경</span><b>{}번</b></div></div>").format(
         cur["recent_spend_days"], cur["recent_daily_cost"], cur["recent_spend_days"], cur["recent_roas"], cur["period_roas"],
         f["events"]["usable"])
+    change = ""
+    if f["change"]:
+        for i in f["change"]["items"]:
+            change += "<p><b>{}</b></p><p>{}</p>".format(esc(i["label"]), esc(" ".join(t for t in (i["plan"], i["source"]) if t)))
+            if i["cautions"]:
+                change += "<div class=note><ul>{}</ul></div>".format("".join("<li>{}</li>".format(esc(t)) for t in i["cautions"]))
+        change = card("다음 변경폭", "이 캠페인이 과거에 겪은 변동폭을 기준으로 잡습니다", change + "<p>{}</p>".format(esc(f["change"]["next"])))
     explore = ""
     if x:
         explore = "<p><b>{}</b></p><p>{}</p><p>{}</p>".format(esc(x["label"]), esc(x["plan"]), esc(x["reading"]))
@@ -254,7 +289,7 @@ def page(d, f):
     data = json.dumps(chart_data, ensure_ascii=False).replace("</", "<\\/")
     sub = "{} · {} · {} · 광고비 쓴 날 {}일 · 금액 기준 {} · 지표 {} / {}".format(
         c["brand"], c["media"] or "매체 없음", c["period"], c["spend_days"], c["fee_basis"], c["cost_metric"], c["revenue_metric"])
-    body = (card("판정", "목표 수치 없이 증분 ROAS 100% · 탄력성 1 두 기준으로만 정합니다", verdict) + explore
+    body = (card("판정", "목표 수치 없이 증분 ROAS 100% · 탄력성 1 두 기준으로만 정합니다", verdict) + change + explore
             + card("광고비와 ROAS", "점 하나 = 하루 · 두 축 모두 로그 눈금 · 색은 계절",
                    LEGEND + caveat + CHART) + card("예산 수준이 바뀐 때", "앞 14일과 뒤 14일의 하루 평균을 비교했습니다", events_table(d["events"]))
             + card("계절별 요약", "1월 20일(한겨울) · 7월 21일(한여름)에서 며칠 떨어졌는지로 다섯 칸", season_table(f["seasons"]))
