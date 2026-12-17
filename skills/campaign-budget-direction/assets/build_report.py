@@ -144,6 +144,10 @@ def change_facts(d):
                 limit = ("그 폭대로면 {}이지만, 14일 평균으로 써 본 가장 {} 수준은 {}입니다. 써 본 적 없는 금액대로는 14일 안에 결과를 읽을 수 있는 "
                          "가장 작은 폭({})만 더 나가도록 {}까지만 {}.").format(
                     won(wanted), edge, won(tried), whole(abs(bound / tried - 1)), won(bound), verb[3])
+            elif c["limit"] == "tail_step_beyond_tried":
+                limit = ("그 폭대로면 {}이지만, 14일 평균으로 써 본 가장 {} 수준은 {}입니다. 써 본 적 없는 금액대로는 한 번에 그 수준에서 "
+                         "{}까지만 벗어나도록 {}까지만 {}.").format(
+                    won(wanted), edge, won(tried), whole(abs(bound / tried - 1)), won(bound), verb[3])
             else:
                 limit = "그 폭대로면 {}이지만, 14일 평균으로 써 본 가장 {} 수준({})을 벗어나는 금액대라 {}까지만 {}.".format(
                     won(wanted), edge, won(tried), won(bound), verb[3])

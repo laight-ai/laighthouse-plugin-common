@@ -274,6 +274,26 @@ def test_a_cut_held_back_stops_above_the_lowest_level_tried(tmp_path):
                              "14일 안에 결과를 읽을 수 있는 가장 작은 폭(20%)만 더 나가도록 ₩120,000까지만 내립니다.")
 
 
+def test_a_change_held_by_the_tail_step_says_how_far_past_the_level_tried_it_goes(tmp_path):
+    tmp = str(tmp_path)
+    # 올릴 때: 지금 200,000에서 100% 올리면 400,000. 써 본 최고 수준 240,000의 4/3배인 320,000에서 멈춘다(60% 올림).
+    save(tmp, {}, response(changes=[change("increase", 0.6, 320_000.0, cautions=["step_limited", "beyond_tried_level"],
+                                           method_step=1.0, tried=240_000.0, limit="tail_step_beyond_tried",
+                                           limit_daily_cost=320_000.0)]))
+    (item,) = run(tmp)["facts"]["change"]["items"]
+    assert item["label"] == "하루 예산 60% 올리기"
+    assert item["limit"] == ("그 폭대로면 ₩400,000이지만, 14일 평균으로 써 본 가장 높은 수준은 ₩240,000입니다. 써 본 적 없는 금액대로는 "
+                             "한 번에 그 수준에서 33%까지만 벗어나도록 ₩320,000까지만 올립니다.")
+    # 내릴 때: 60% 내리면 80,000. 써 본 최저 수준 160,000의 3/4배인 120,000에서 멈춘다(40% 내림).
+    save(tmp, {}, response("decrease", "incremental_below_breakeven", inc=(60.0, 20.0, 90.0),
+                           changes=[change("decrease", 0.4, 120_000.0, cautions=["step_limited", "beyond_tried_level"],
+                                           method_step=0.6, tried=160_000.0, limit="tail_step_beyond_tried",
+                                           limit_daily_cost=120_000.0)]), n=2)
+    (item,) = run(tmp)["facts"]["change"]["items"]
+    assert item["limit"] == ("그 폭대로면 ₩80,000이지만, 14일 평균으로 써 본 가장 낮은 수준은 ₩160,000입니다. 써 본 적 없는 금액대로는 "
+                             "한 번에 그 수준에서 25%까지만 벗어나도록 ₩120,000까지만 내립니다.")
+
+
 def test_a_margin_verdict_gives_one_change_for_each_direction(tmp_path):
     tmp = str(tmp_path)
     save(tmp, {}, response("depends_on_margin", "profitable_but_diminishing", inc=(200.0, 140.0, 260.0), el=(0.6, 0.4, 0.8),
