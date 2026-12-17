@@ -64,9 +64,19 @@ def explore(direction, step, cost, revenue, cautions=(), required_days=21, days=
             "cautions": list(cautions)}
 
 
-def change(direction, step, daily_cost, basis=None, method="exploration_step", cautions=()):
-    return {"direction": direction, "method": method, "step": step, "current_daily_cost": 200_000.0, "daily_cost": daily_cost,
-            "basis_change_date": basis, "cautions": list(cautions)}
+def change(direction, step, daily_cost, basis=(), method="exploration_step", cautions=(), method_step=None,
+           tried=300_000.0, limit="readable_step_beyond_tried", limit_daily_cost=None):
+    """지금 하루 200,000에서 바꾸는 제안 하나."""
+    return {"direction": direction, "method": method, "step": step, "method_step": step if method_step is None else method_step,
+            "current_daily_cost": 200_000.0, "daily_cost": daily_cost, "basis_change_dates": list(basis),
+            "tried_daily_cost": tried, "limit": limit, "limit_daily_cost": limit_daily_cost, "cautions": list(cautions)}
+
+
+def raised(day, before, after):
+    """판정에 쓴 증액 사건 하나. 문장은 날짜와 앞뒤 하루 광고비만 읽는다."""
+    return {"change_date": day, "direction": "up", "before": window(day, day, before, 300_000.0),
+            "after": window(day, day, after, 450_000.0), "incremental_roas": {"value": 150.0, "low": 120.0, "high": 180.0},
+            "elasticity": {"value": 0.585, "low": 0.3, "high": 0.9}, "excluded": None}
 
 
 def save(tmp, tool_input, resp, n=1):
@@ -212,39 +222,79 @@ def test_a_cut_test_above_100_roas_has_a_margin_band(tmp_path):
         "시험 기간 하루 평균 매출이 ₩290,000보다 많으면 줄인 예산이 낫고, ₩270,000 이하면 원래 예산이 낫습니다. 그 사이면 마진에 따라 다릅니다.")
 
 
-def test_a_change_taken_from_a_past_move_names_that_move_and_the_untried_level(tmp_path):
+def test_a_change_names_the_past_sizes_their_median_and_the_untried_level(tmp_path):
     tmp = str(tmp_path)
-    # 지금 200,000에서 100% 올리면 400,000. 본보기는 응답의 첫 사건(2026-03-01, 100,000 → 200,000)이다.
-    save(tmp, {}, response(changes=[change("increase", 1.0, 400_000.0, "2026-03-01", "nearest_past_change",
-                                           ["beyond_tried_level"])]))
+    # 과거 증액 82% · 130% · 538%의 중앙값 130%. 지금 200,000에서 460,000, 써 본 최고 수준 300,000을 넘지만 한도(500,000) 안이다.
+    resp = response(changes=[change("increase", 1.3, 460_000.0, ["2026-01-05", "2026-03-01", "2026-05-01"], "median_past_change",
+                                    ["beyond_tried_level"], limit_daily_cost=500_000.0)])
+    resp["events"] = [raised("2026-01-05", 100_000.0, 638_000.0), raised("2026-03-01", 100_000.0, 182_000.0),
+                      raised("2026-05-01", 100_000.0, 230_000.0)]
+    save(tmp, {}, resp)
     out = run(tmp)
     (item,) = out["facts"]["change"]["items"]
     assert item == {
-        "label": "하루 예산 100% 올리기",
-        "plan": "하루 광고비를 최근 14일 평균 ₩200,000에서 ₩400,000로 올려 씁니다.",
-        "source": "이 캠페인에서 2026-03-01에 하루 ₩100,000에서 ₩200,000로 올렸던 때와 같은 비율입니다. "
-                  "같은 방향으로 바꾼 때 가운데 바꾸기 전 광고비가 지금과 가장 가깝습니다.",
-        "cautions": ["₩400,000은 조회 기간에 14일 평균으로 써 본 적 없는 수준입니다. 결과가 과거와 다를 수 있습니다."]}
+        "label": "하루 예산 130% 올리기",
+        "plan": "하루 광고비를 최근 14일 평균 ₩200,000에서 ₩460,000으로 올려 씁니다.",
+        "source": "이 캠페인이 과거에 예산을 올린 3번의 변동폭(82% · 130% · 538%)의 중앙값은 130%입니다.",
+        "limit": None,
+        "cautions": ["바꾼 뒤 금액(₩460,000)은 조회 기간에 14일 평균으로 써 본 적 없는 수준입니다. 결과가 과거와 다를 수 있습니다."]}
     with open(out["out"], encoding="utf-8") as fh:
         page = fh.read()
     assert all(t in page for t in ("다음 변경폭", item["label"], item["plan"], item["source"], item["cautions"][0]))
 
 
+def test_a_change_held_back_says_what_the_past_size_would_reach_and_where_it_stops(tmp_path):
+    tmp = str(tmp_path)
+    # 과거 증액은 100,000 → 200,000 한 번(100%). 지금 200,000에서 그대로면 400,000인데 써 본 최고 수준이 250,000이고,
+    # 읽을 수 있는 가장 작은 폭이 20%라 250,000 × 1.2 = 300,000에서 멈춘다. 지금에서 50% 올리는 것이다.
+    save(tmp, {}, response(changes=[change("increase", 0.5, 300_000.0, ["2026-03-01"], "median_past_change",
+                                           ["step_limited", "beyond_tried_level"], method_step=1.0, tried=250_000.0,
+                                           limit_daily_cost=300_000.0)]))
+    out = run(tmp)
+    (item,) = out["facts"]["change"]["items"]
+    assert item["label"] == "하루 예산 50% 올리기"
+    assert item["plan"] == "하루 광고비를 최근 14일 평균 ₩200,000에서 ₩300,000으로 올려 씁니다."
+    assert item["source"] == "이 캠페인이 과거에 예산을 올린 것은 2026-03-01 한 번이고, 그때 폭이 100%였습니다."
+    assert item["limit"] == ("그 폭대로면 ₩400,000이지만, 14일 평균으로 써 본 가장 높은 수준은 ₩250,000입니다. 써 본 적 없는 금액대로는 "
+                             "14일 안에 결과를 읽을 수 있는 가장 작은 폭(20%)만 더 나가도록 ₩300,000까지만 올립니다.")
+    assert item["cautions"] == [], "the limit sentence already says the amount is untried"
+    with open(out["out"], encoding="utf-8") as fh:
+        assert item["limit"] in fh.read()
+
+
+def test_a_cut_held_back_stops_above_the_lowest_level_tried(tmp_path):
+    tmp = str(tmp_path)
+    # 지금 200,000에서 60% 내리면 80,000. 써 본 최저 수준 150,000에서 20% 아래인 120,000에서 멈춘다(40% 내림).
+    save(tmp, {}, response("decrease", "incremental_below_breakeven", inc=(60.0, 20.0, 90.0),
+                           changes=[change("decrease", 0.4, 120_000.0, cautions=["step_limited", "beyond_tried_level"],
+                                           method_step=0.6, tried=150_000.0, limit_daily_cost=120_000.0)]))
+    (item,) = run(tmp)["facts"]["change"]["items"]
+    assert item["label"] == "하루 예산 40% 내리기"
+    assert item["limit"] == ("그 폭대로면 ₩80,000이지만, 14일 평균으로 써 본 가장 낮은 수준은 ₩150,000입니다. 써 본 적 없는 금액대로는 "
+                             "14일 안에 결과를 읽을 수 있는 가장 작은 폭(20%)만 더 나가도록 ₩120,000까지만 내립니다.")
+
+
 def test_a_margin_verdict_gives_one_change_for_each_direction(tmp_path):
     tmp = str(tmp_path)
     save(tmp, {}, response("depends_on_margin", "profitable_but_diminishing", inc=(200.0, 140.0, 260.0), el=(0.6, 0.4, 0.8),
-                           changes=[change("increase", 0.1, 220_000.0), change("decrease", 0.2, 160_000.0)]))
+                           changes=[change("increase", 0.1, 220_000.0), change("decrease", 0.2, 160_000.0, tried=100_000.0)]))
     up, down = run(tmp)["facts"]["change"]["items"]
     assert (up["label"], down["label"]) == ("하루 예산 10% 올리기", "하루 예산 20% 내리기")
-    assert down["plan"] == "하루 광고비를 최근 14일 평균 ₩200,000에서 ₩160,000로 내려 씁니다."
-    assert down["source"].startswith("지금과 비슷한 광고비에서 같은 방향으로 바꾼 적이 없어")
+    assert down["plan"] == "하루 광고비를 최근 14일 평균 ₩200,000에서 ₩160,000으로 내려 씁니다."
+    assert down["source"].startswith("과거에 같은 방향으로 예산을 바꾼 때 가운데 잴 수 있는 것이 없어")
+    assert (down["limit"], down["cautions"]) == (None, [])
 
 
-def test_a_size_from_a_method_the_script_does_not_know_still_gives_the_amount(tmp_path):
+def test_a_method_or_limit_the_script_does_not_know_still_gives_the_amounts(tmp_path):
     tmp = str(tmp_path)
     save(tmp, {}, response(changes=[change("increase", 0.15, 230_000.0, method="some_new_method")]))
     (item,) = run(tmp)["facts"]["change"]["items"]
     assert item["label"] == "하루 예산 15% 올리기" and item["source"] is None
+    save(tmp, {}, response(changes=[change("increase", 0.5, 300_000.0, method="some_new_method", cautions=["step_limited"],
+                                           method_step=1.0, tried=250_000.0, limit="some_new_limit",
+                                           limit_daily_cost=300_000.0)]), n=2)
+    (item,) = run(tmp)["facts"]["change"]["items"]
+    assert item["limit"] == "그 폭대로면 ₩400,000이지만, 14일 평균으로 써 본 가장 높은 수준(₩250,000)을 벗어나는 금액대라 ₩300,000까지만 올립니다."
 
 
 def test_an_undecided_verdict_has_no_change(tmp_path):

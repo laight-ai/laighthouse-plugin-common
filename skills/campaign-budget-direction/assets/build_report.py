@@ -58,6 +58,11 @@ def pct(v):
     return "{:,}%".format(int(round(v)))
 
 
+def whole(v):
+    """비율(0.26)을 변경폭 표기(26%)로."""
+    return "{}%".format(int(round(v * 100)))
+
+
 def pct_range(r):
     return "{} ~ {}".format(pct(r["low"]), pct(r["high"]))
 
@@ -116,22 +121,39 @@ def change_facts(d):
     events = {e["change_date"]: e for e in d["events"]}
     items = []
     for c in d["changes"]:
-        verb = ("올리", "올려", "올렸") if c["direction"] == "increase" else ("내리", "내려", "내렸")
-        basis = events.get(c["basis_change_date"])
-        if basis:
-            source = ("이 캠페인에서 {}에 하루 {}에서 {}로 {}던 때와 같은 비율입니다. 같은 방향으로 바꾼 때 가운데 바꾸기 전 광고비가 지금과 가장 가깝습니다."
-                      .format(c["basis_change_date"], won(basis["before"]["avg_daily_cost"]), won(basis["after"]["avg_daily_cost"]), verb[2]))
+        up = c["direction"] == "increase"
+        verb = ("올리", "올려", "올린", "올립니다") if up else ("내리", "내려", "내린", "내립니다")
+        basis = [events[day] for day in c["basis_change_dates"] if day in events]
+        sizes = [abs(e["after"]["avg_daily_cost"] / e["before"]["avg_daily_cost"] - 1) for e in basis]
+        if c["method"] == "median_past_change" and len(basis) == 1:
+            source = "이 캠페인이 과거에 예산을 {} 것은 {} 한 번이고, 그때 폭이 {}였습니다.".format(
+                verb[2], basis[0]["change_date"], whole(sizes[0]))
+        elif c["method"] == "median_past_change" and basis:
+            source = "이 캠페인이 과거에 예산을 {} {}번의 변동폭({})의 중앙값은 {}입니다.".format(
+                verb[2], len(basis), " · ".join(whole(v) for v in sorted(sizes)), whole(c["method_step"]))
         elif c["method"] == "exploration_step":
-            source = "지금과 비슷한 광고비에서 같은 방향으로 바꾼 적이 없어, 시험할 때 쓰는 폭(10 · 20 · 30% 가운데 하나)으로 잡았습니다."
+            source = "과거에 같은 방향으로 예산을 바꾼 때 가운데 잴 수 있는 것이 없어, 시험할 때 쓰는 폭(10 · 20 · 30% 가운데 하나)으로 잡았습니다."
         else:
             source = None
+        limit = None
+        if "step_limited" in c["cautions"]:
+            wanted = c["current_daily_cost"] * (1 + c["method_step"] if up else 1 - c["method_step"])
+            tried, bound = c["tried_daily_cost"], c["limit_daily_cost"]
+            edge = "높은" if up else "낮은"
+            if c["limit"] == "readable_step_beyond_tried":
+                limit = ("그 폭대로면 {}이지만, 14일 평균으로 써 본 가장 {} 수준은 {}입니다. 써 본 적 없는 금액대로는 14일 안에 결과를 읽을 수 있는 "
+                         "가장 작은 폭({})만 더 나가도록 {}까지만 {}.").format(
+                    won(wanted), edge, won(tried), whole(abs(bound / tried - 1)), won(bound), verb[3])
+            else:
+                limit = "그 폭대로면 {}이지만, 14일 평균으로 써 본 가장 {} 수준({})을 벗어나는 금액대라 {}까지만 {}.".format(
+                    won(wanted), edge, won(tried), won(bound), verb[3])
         cautions = []
-        if "beyond_tried_level" in c["cautions"]:
-            cautions.append("{}은 조회 기간에 14일 평균으로 써 본 적 없는 수준입니다. 결과가 과거와 다를 수 있습니다.".format(won(c["daily_cost"])))
-        items.append({"label": "하루 예산 {}% {}기".format(int(round(c["step"] * 100)), verb[0]),
-                      "plan": "하루 광고비를 최근 {}일 평균 {}에서 {}로 {} 씁니다.".format(
+        if "beyond_tried_level" in c["cautions"] and not limit:  # limit 문장이 써 본 적 없는 금액대임을 이미 말한다
+            cautions.append("바꾼 뒤 금액({})은 조회 기간에 14일 평균으로 써 본 적 없는 수준입니다. 결과가 과거와 다를 수 있습니다.".format(won(c["daily_cost"])))
+        items.append({"label": "하루 예산 {} {}기".format(whole(c["step"]), verb[0]),
+                      "plan": "하루 광고비를 최근 {}일 평균 {}에서 {}으로 {} 씁니다.".format(
                           d["current"]["recent_spend_days"], won(c["current_daily_cost"]), won(c["daily_cost"]), verb[1]),
-                      "source": source, "cautions": cautions})
+                      "source": source, "limit": limit, "cautions": cautions})
     if not items:
         return None
     return {"items": items, "next": "가장 알맞은 금액이 아니라 다음 한 번의 변경폭입니다. 바꾼 뒤 14일이 지나면 방향을 다시 확인하고, "
@@ -270,10 +292,10 @@ def page(d, f):
     change = ""
     if f["change"]:
         for i in f["change"]["items"]:
-            change += "<p><b>{}</b></p><p>{}</p>".format(esc(i["label"]), esc(" ".join(t for t in (i["plan"], i["source"]) if t)))
+            change += "<p><b>{}</b></p><p>{}</p>".format(esc(i["label"]), esc(" ".join(t for t in (i["plan"], i["source"], i["limit"]) if t)))
             if i["cautions"]:
                 change += "<div class=note><ul>{}</ul></div>".format("".join("<li>{}</li>".format(esc(t)) for t in i["cautions"]))
-        change = card("다음 변경폭", "이 캠페인이 과거에 겪은 변동폭을 기준으로 잡습니다", change + "<p>{}</p>".format(esc(f["change"]["next"])))
+        change = card("다음 변경폭", "이 캠페인이 과거에 겪은 변동폭을 기준으로 잡고, 써 본 적 없는 금액대로는 한 걸음만 나갑니다", change + "<p>{}</p>".format(esc(f["change"]["next"])))
     explore = ""
     if x:
         explore = "<p><b>{}</b></p><p>{}</p><p>{}</p>".format(esc(x["label"]), esc(x["plan"]), esc(x["reading"]))
