@@ -6,7 +6,7 @@ description: >
   가운데 하나를 근거와 함께 알리고, 방향이 정해지면 다음 한 번의 변경폭을 제안하며, 그 캠페인의 광고비–ROAS 산점도(계절 색 · 예산 변경 표시)를 담은 HTML 보고서를 만든다.
   여러 매체 사이의 예산 배분은 `nextmonth-budget-planning` 스킬이다.
 metadata:
-  version: "6.4.0"
+  version: "6.5.1"
 ---
 
 > ⚡ thinking은 짧게. 캠페인 정하기 → 도구 1회 → `build_report.py` → 게시 → 답변, 이 순서로만 진행한다.
