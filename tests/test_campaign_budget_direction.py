@@ -225,6 +225,32 @@ def test_a_cut_test_above_100_roas_has_a_margin_band(tmp_path):
         "시험 기간 하루 평균 매출이 ₩290,000보다 많으면 줄인 예산이 낫고, ₩270,000 이하면 원래 예산이 낫습니다. 그 사이면 마진에 따라 다릅니다.")
 
 
+def test_a_cut_that_saves_more_than_all_the_revenue_needs_no_reading(tmp_path):
+    tmp = str(tmp_path)
+    # 하루 100,000 → 70,000이면 30,000을 아낀다. 매출 20,000을 모두 잃어도 그보다 적다(손익분기 매출 −10,000).
+    save(tmp, {}, response("explore_decrease", "too_few_events", usable=0, inc=None, el=None, recent_roas=20.0,
+                           exploration=explore("decrease", 0.3, 100_000.0, 20_000.0)))
+    assert run(tmp)["facts"]["exploration"]["reading"] == (
+        "하루 평균 매출 ₩20,000을 모두 잃더라도 아끼는 광고비 ₩30,000보다 적으므로, 매출만 보면 시험 결과와 상관없이 줄인 예산이 낫습니다.")
+
+
+def test_a_cut_that_saves_exactly_the_revenue_is_still_read_by_revenue(tmp_path):
+    tmp = str(tmp_path)
+    save(tmp, {}, response("explore_decrease", "too_few_events", usable=0, inc=None, el=None, recent_roas=30.0,
+                           exploration=explore("decrease", 0.3, 100_000.0, 30_000.0)))
+    assert run(tmp)["facts"]["exploration"]["reading"].startswith("시험 기간 하루 평균 매출이 ₩0보다 많으면 줄인 예산이 낫고,")
+
+
+def test_a_campaign_without_recent_revenue_is_not_read_by_revenue(tmp_path):
+    tmp = str(tmp_path)
+    save(tmp, {}, response("explore_decrease", "too_few_events", usable=0, inc=None, el=None, recent_roas=0.0,
+                           exploration=explore("decrease", 0.3, 325_142.0, 0.0, ["noisy_revenue"], None, 28)))
+    x = run(tmp)["facts"]["exploration"]
+    assert x["reading"] == ("최근 28일에 잡힌 매출이 없어 시험 결과를 매출로 읽을 수 없습니다. 매출이 목표인 캠페인이면 전환이 제대로 측정되는지부터 확인하고, "
+                            "인지도처럼 매출이 목표가 아닌 캠페인이면 이 제안을 쓰지 마세요.")
+    assert x["cautions"] == []
+
+
 def test_a_change_names_the_past_sizes_their_median_and_the_untried_level(tmp_path):
     tmp = str(tmp_path)
     # 과거 증액 82% · 130% · 538%의 중앙값 130%. 지금 200,000에서 460,000, 써 본 최고 수준 300,000을 넘지만 한도(500,000) 안이다.

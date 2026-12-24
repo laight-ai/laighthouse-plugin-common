@@ -174,20 +174,28 @@ def exploration_facts(x):
     # 시험 기준은 도구가 광고비를 쓴 마지막 28일로 잡는다(판정 카드의 「최근 14일」과 다르다).
     plan = ("하루 광고비를 기준 수준(광고비를 쓴 최근 28일 평균) {}에서 {}로 {}일 동안 {} 쓴 뒤, 같은 기간 원래대로 되돌려 비교합니다."
             .format(base, test, x["days"], "올려" if up else "내려"))
-    if up:
+    revenue = x["baseline_daily_revenue"]
+    if revenue <= 0:
+        reading = ("최근 28일에 잡힌 매출이 없어 시험 결과를 매출로 읽을 수 없습니다. 매출이 목표인 캠페인이면 전환이 제대로 측정되는지부터 확인하고, "
+                   "인지도처럼 매출이 목표가 아닌 캠페인이면 이 제안을 쓰지 마세요.")
+    elif up:
         reading = "시험 기간 하루 평균 매출이 {} 미만이면 원래 예산이 낫고, ".format(won(b))
         reading += ("{} 이상이면 올린 예산이 낫습니다. 그 사이면 마진에 따라 다릅니다.".format(won(p)) if p > b
                     else "그 이상이면 올린 예산이 낫습니다.")
+    elif b < 0:
+        # 줄이기만 여기로 온다: 매출이 0이 돼도 증분 ROAS가 100%에 못 미친다.
+        reading = "하루 평균 매출 {}을 모두 잃더라도 아끼는 광고비 {}보다 적으므로, 매출만 보면 시험 결과와 상관없이 줄인 예산이 낫습니다.".format(
+            won(revenue), won(x["baseline_daily_cost"] - x["test_daily_cost"]))
     else:
         reading = "시험 기간 하루 평균 매출이 {}보다 많으면 줄인 예산이 낫고, ".format(won(b))
         reading += ("{} 이하면 원래 예산이 낫습니다. 그 사이면 마진에 따라 다릅니다.".format(won(p)) if p < b
                     else "그 이하면 원래 예산이 낫습니다.")
-    reading += " 비교 기준인 같은 28일의 하루 평균 매출은 {}입니다.".format(won(x["baseline_daily_revenue"]))
+    if revenue > 0 and b >= 0:
+        reading += " 비교 기준인 같은 28일의 하루 평균 매출은 {}입니다.".format(won(revenue))
     cautions = []
-    if "noisy_revenue" in x["cautions"]:
+    if "noisy_revenue" in x["cautions"] and x["required_days"]:
         cautions.append("이 캠페인은 하루 매출의 오르내림이 커서, 이 폭의 차이를 가려내려면 {}일쯤 필요합니다. {}일 시험으로는 결론이 나지 않을 가능성이 큽니다."
-                        .format(x["required_days"], x["days"]) if x["required_days"]
-                        else "최근 매출이 없어 시험 결과로 차이를 가려낼 수 없습니다.")
+                        .format(x["required_days"], x["days"]))
     if "exceeds_observed_spend" in x["cautions"]:
         cautions.append("가장 작은 폭(10%)도 조회 기간에 써 본 하루 광고비 범위를 벗어납니다. 써 본 적 없는 금액대라 결과가 평소와 다를 수 있습니다.")
     return {"label": "하루 예산 {}% {} 보기".format(step, "올려" if up else "내려"), "plan": plan, "reading": reading,
