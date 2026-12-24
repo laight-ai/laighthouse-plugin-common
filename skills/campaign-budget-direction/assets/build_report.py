@@ -500,6 +500,7 @@ def page(d, f):
         explore = card("시험 제안", "판단할 근거가 모자랄 때, 예산을 잠시 바꿔 보고 결과를 읽는 법", explore)
     caveat = "<p class=caveat>{}</p>".format(esc(f["seasons"]["note"])) if f["seasons"]["note"] else ""
     chart_data = {"daily": d["chart"]["daily"],
+                  "now": {"cost": d["current"]["recent_avg_daily_cost"], "days": d["current"]["recent_spend_days"]},
                   "events": [{"n": i, "day": e["change_date"], "used": not e["excluded"],
                               "b": [e["before"]["avg_daily_cost"], e["before"]["roas"]],
                               "a": [e["after"]["avg_daily_cost"], e["after"]["roas"]],
@@ -528,7 +529,7 @@ NOTES = (
     "탄력성 = 광고비가 1% 바뀔 때 매출이 몇 % 바뀌었는지. 1이면 매출이 광고비만큼 따라 움직였다는 뜻입니다. 참고 값이며 판정에는 쓰지 않습니다.",
     "손익분기 ROAS = 100 ÷ 공헌이익률(%) × 100. 공헌이익률이 25%면 400%입니다. 판정 1단계와 2단계에 같은 값을 씁니다.",
     "광고비가 0인 날은 ROAS를 계산할 수 없어 점에서 뺐습니다. 매출이 0인 날은 아래 「매출 0」 띠에 모았습니다.",
-    "예산 변경 선분은 앞 14일과 뒤 14일의 평균 두 점을 잇습니다. 선분이 오른쪽 아래로 기울수록 추가 광고비의 효율이 낮았다는 뜻입니다.",
+    "차트 아래 「이전에 발생한 예산 변경」을 켜면 예산 변경 선분이 보입니다. 선분은 앞 14일과 뒤 14일의 평균 두 점을 잇습니다. 선분이 오른쪽 아래로 기울수록 추가 광고비의 효율이 낮았다는 뜻입니다.",
     "봄과 가을은 모두 「환절기」 회색이라 서로 구분하지 않습니다. 어느 쪽인지는 점에 마우스를 올려 날짜로 확인합니다.",
 )
 
@@ -539,7 +540,7 @@ CHART = """<div class=chart-wrap id=wrap style="aspect-ratio: 960 / 600">
 <svg id=pathLayer viewBox="0 0 960 600" style="pointer-events:none"></svg>
 <svg id=overlay viewBox="0 0 960 600" style="pointer-events:none"></svg>
 <div class=tip id=tip></div></div>
-<div class=toggles><label><input type=checkbox id=tEvent checked> 예산 변경</label></div>"""
+<div class=toggles><label><input type=checkbox id=tEvent> 이전에 발생한 예산 변경</label></div>"""
 
 TEMPLATE = """<!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -567,10 +568,11 @@ th{color:var(--text-secondary);font-weight:600}td.l,th.l{text-align:left}tr.mute
 .scale{display:inline-flex;gap:2px}.scale .cell{display:inline-flex;flex-direction:column;align-items:center;font-size:11px;color:var(--text-secondary)}
 .scale .bar{width:44px;height:10px}.scale .cell:first-child .bar{border-radius:5px 0 0 5px}.scale .cell:last-child .bar{border-radius:0 5px 5px 0}
 .key{display:inline-flex;align-items:center;gap:6px;color:var(--text-secondary)}
-.ev-key{display:inline-block;width:22px;border-top:2px solid var(--ev)}
+.ev-key{display:inline-block;width:22px;border-top:2px solid var(--ev)}.ev-key.off{border-top:2px dashed var(--axis)}
 .caveat{color:var(--text-secondary);font-size:12px;margin:0 0 8px}
 .chart-wrap{position:relative;max-width:960px}.chart-wrap canvas,.chart-wrap svg{position:absolute;inset:0;width:100%;height:100%}
 .grid line{stroke:var(--grid)}.axis text,.axis-label{fill:var(--text-secondary);font-size:11px}
+.now{stroke:var(--text-primary);stroke-width:1.5}.now-label{fill:var(--text-primary);font-size:11px;font-weight:600;paint-order:stroke;stroke:var(--surface-1);stroke-width:3px}
 .ref{stroke:var(--axis);stroke-dasharray:4 4}.ref-label{fill:var(--text-secondary);font-size:11px}.zero-band{fill:var(--grid);opacity:.5}
 .events text{fill:var(--text-primary);font-size:10px;paint-order:stroke;stroke:var(--surface-1);stroke-width:3px}
 #evArrow path{fill:var(--ev)}
@@ -600,7 +602,7 @@ const ticks = (lo, hi, mults) => { const out = []; for (let e = Math.floor(lg(lo
 const $ = id => document.getElementById(id);
 
 function fit() {
-  const costs = [...D.daily.map(p => p.cost), ...D.events.flatMap(e => [e.b[0], e.a[0]])];
+  const costs = [...D.daily.map(p => p.cost), ...D.events.flatMap(e => [e.b[0], e.a[0]]), ...(D.now.cost > 0 ? [D.now.cost] : [])];
   const roas = D.daily.map(p => p.roas).concat(D.events.flatMap(e => [e.b[1], e.a[1]])).filter(v => v > 0);
   xMin = Math.min(...costs) / 1.5; xMax = Math.max(...costs) * 1.5;
   if (roas.length) { yMin = Math.min(...roas) / 1.4; yMax = Math.max(...roas) * 1.4; } else { yMin = 10; yMax = 1000; }
@@ -659,9 +661,15 @@ function draw() {
       drawn.push([a[0], a[1], e, "e"]);
     }
   }
+  if (D.now.cost > 0) {
+    const x = X(D.now.cost), right = x > W - M.r - 220;
+    el("line", {class: "now", x1: x, x2: x, y1: M.t, y2: ZERO_Y + 12}, layer);
+    el("text", {class: "now-label", x: x + (right ? -6 : 6), y: M.t + 12, "text-anchor": right ? "end" : "start"}, layer, `최근 ${D.now.days}일 하루 평균 광고비 ${fmtWon(D.now.cost)}`);
+  }
   const scale = `<span class=scale>${Object.entries(SEASONS).map(([k, [name]]) => `<span class=cell><span class=bar style="background:${colors[k]}"></span>${name}</span>`).join("")}</span>`;
   $("legend").innerHTML = scale
-    + (D.events.length ? `<span class=key><span class=ev-key></span>예산 변경(앞 14일 → 뒤 14일 평균, 회색 점선은 판정에서 뺀 것)</span>` : "");
+    + (showEvent && D.events.length ? `<span class=key><span class=ev-key></span>이전에 발생한 예산 변경</span>` : "")
+    + (showEvent && D.events.some(e => !e.used) ? `<span class=key><span class="ev-key off"></span>판정에서 뺀 예산 변경</span>` : "");
   $("overlay").innerHTML = ""; $("tip").style.display = "none";
 }
 
