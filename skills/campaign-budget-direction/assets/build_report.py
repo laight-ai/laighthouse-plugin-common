@@ -323,7 +323,7 @@ def page(d, f):
     data = json.dumps(chart_data, ensure_ascii=False).replace("</", "<\\/")
     sub = "{} · {} · {} · 광고비 쓴 날 {}일 · 금액 기준 {} · 지표 {} / {}".format(
         c["brand"], c["media"] or "매체 없음", c["period"], c["spend_days"], c["fee_basis"], c["cost_metric"], c["revenue_metric"])
-    body = (card("판정", "목표 수치 없이 증분 ROAS 100% · 탄력성 1 두 기준으로만 정합니다", verdict) + change + explore
+    body = (card("판정", None, verdict) + change + explore
             + card("광고비와 ROAS", "점 하나 = 하루 · 두 축 모두 로그 눈금 · 색은 계절",
                    LEGEND + caveat + CHART) + card("예산 수준이 바뀐 때", "앞 14일과 뒤 14일의 하루 평균을 비교했습니다", events_table(d["events"]))
             + card("계절별 요약", "1월 20일(겨울 한가운데)에서 며칠 떨어졌는지로 세 칸", season_table(f["seasons"]))
@@ -335,8 +335,8 @@ def page(d, f):
 
 
 def card(title, sub, body):
-    return ("<section class=card><div class=card-head><h2>{}</h2><div class=sub>{}</div></div><div class=card-body>{}</div></section>"
-            .format(esc(title), esc(sub), body))
+    return ("<section class=card><div class=card-head><h2>{}</h2>{}</div><div class=card-body>{}</div></section>"
+            .format(esc(title), "<div class=sub>{}</div>".format(esc(sub)) if sub else "", body))
 
 
 NOTES = (

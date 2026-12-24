@@ -135,6 +135,7 @@ def test_increase_writes_the_page_and_the_reason_with_the_pooled_ranges(tmp_path
     # 사건 표: 늘린 사건은 「늘림」, 하루 광고비 앞 → 뒤, 뺀 사건은 이유
     assert "<td class=l>늘림</td><td>₩100,000 → ₩200,000</td>" in page
     assert "<td class=l>줄임</td>" in page and "판정에 씀" in page
+    assert "<h2>판정</h2></div>" in page  # 판정 기준 설명은 싣지 않는다
     assert '"events": [{"n": 1, "day": "2026-03-01", "used": true' in page
     # 월별 값은 표로만 남고 차트에는 그리지 않는다
     assert "<summary>월별 표</summary>" in page and '"monthly"' not in page and "월별 경로" not in page
