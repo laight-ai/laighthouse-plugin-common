@@ -6,7 +6,7 @@ description: >
   남은 날에 쓸 금액을 매체별로 다시 배분하고, 월말 예상 성과(오차 범위 포함) · 목표에 필요한 예산 범위 · 매체별 이번 달 성과 수준을 담은
   HTML 보고서를 만든다. 다음 달 예산 계획은 `nextmonth-budget-planning` 스킬이다.
 metadata:
-  version: "6.4.0"
+  version: "6.5.0"
 ---
 
 > ⚡ thinking은 짧게. 지표 고르기 → `prepare.py`(광고 성과 · 목표 1회씩) → 조건 확인 → 남은 기간 배분 계산 → `build_report.py` → 게시, 이 순서로만 진행한다.
