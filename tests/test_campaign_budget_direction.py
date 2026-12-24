@@ -208,7 +208,7 @@ def test_a_cut_test_below_100_roas_is_read_at_the_break_even_alone(tmp_path):
     save(tmp, {}, response("explore_decrease", "too_few_events", usable=1, inc=None, el=None, recent_roas=50.0,
                            exploration=explore("decrease", 0.2, 100_000.0, 50_000.0, ["noisy_revenue"], 140, 28)))
     f = run(tmp)["facts"]
-    assert f["verdict"]["reason"] == ("광고비 수준이 바뀐 때 가운데 잴 수 있는 것이 1번뿐이라(2번 이상 필요) 방향을 정하지 못했습니다. "
+    assert f["verdict"]["reason"] == ("하루 광고비가 바뀌기 전과 후의 매출을 비교할 수 있는 경우가 1번뿐입니다(2번 이상 필요). 그래서 늘릴지 줄일지 정하지 못했습니다. "
                                       "최근 14일 ROAS가 50%로 100% 미만이라 줄여 보는 쪽을 제안합니다.")
     x = f["exploration"]
     assert x["label"] == "하루 예산 20% 내려 보기"
@@ -331,7 +331,7 @@ def test_a_margin_verdict_gives_one_change_for_each_direction(tmp_path):
     up, down = run(tmp)["facts"]["change"]["items"]
     assert (up["label"], down["label"]) == ("하루 예산 10% 올리기", "하루 예산 20% 내리기")
     assert down["plan"] == "하루 광고비를 최근 14일 평균 ₩200,000에서 ₩160,000으로 내려 씁니다."
-    assert down["source"].startswith("과거에 같은 방향으로 예산을 바꾼 때 가운데 잴 수 있는 것이 없어")
+    assert down["source"].startswith("과거에 같은 방향으로 예산을 바꾼 적 가운데 전후 매출을 비교할 수 있는 경우가 없어")
     assert (down["limit"], down["cautions"]) == (None, [])
 
 
@@ -365,3 +365,17 @@ def test_one_pass_of_a_season_says_the_season_cannot_be_compared(tmp_path):
     save(tmp, {}, response(winters=2, summers=2), n=2)
     s = run(tmp)["facts"]["seasons"]
     assert s["comparable"] is True and s["note"] is None
+
+
+def test_no_comparable_change_says_whether_spend_ever_changed(tmp_path):
+    tmp = str(tmp_path)
+    d = response("explore_decrease", "too_few_events", usable=0, inc=None, el=None, recent_roas=50.0,
+                 exploration=explore("decrease", 0.2, 100_000.0, 50_000.0))
+    d["events"] = d["events"][1:]
+    save(tmp, {}, d)
+    assert run(tmp)["facts"]["verdict"]["reason"].startswith(
+        "하루 광고비가 뚜렷하게 바뀐 적이 1번 있지만, 바뀌기 전과 후의 매출을 비교할 수 있는 경우가 없습니다. 그래서 늘릴지 줄일지 정하지 못했습니다.")
+    d["events"] = []
+    save(tmp, {}, d)
+    assert run(tmp)["facts"]["verdict"]["reason"].startswith(
+        "조회 기간에 하루 광고비가 뚜렷하게 바뀐 적이 없어, 예산을 바꾸면 매출이 어떻게 달라지는지 비교할 수 없습니다. 그래서 늘릴지 줄일지 정하지 못했습니다.")

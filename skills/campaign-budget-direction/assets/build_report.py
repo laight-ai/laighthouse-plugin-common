@@ -86,8 +86,14 @@ def verdict_reason(d):
     n, inc, el = ev["usable_events"], ev["incremental_roas"], ev["elasticity"]
     times = "광고비 수준이 바뀐 {}번을 합치면".format(n)
     if rule == "too_few_events":
-        text = ("광고비 수준이 바뀐 때 가운데 잴 수 있는 것이 {}번뿐이라(2번 이상 필요) 방향을 정하지 못했습니다.".format(n)
-                if n else "광고비 수준이 바뀐 때 가운데 잴 수 있는 것이 없어 방향을 정하지 못했습니다.")
+        listed = len(d["events"])
+        if not listed:
+            text = "조회 기간에 하루 광고비가 뚜렷하게 바뀐 적이 없어, 예산을 바꾸면 매출이 어떻게 달라지는지 비교할 수 없습니다."
+        elif not n:
+            text = "하루 광고비가 뚜렷하게 바뀐 적이 {}번 있지만, 바뀌기 전과 후의 매출을 비교할 수 있는 경우가 없습니다.".format(listed)
+        else:
+            text = "하루 광고비가 바뀌기 전과 후의 매출을 비교할 수 있는 경우가 {}번뿐입니다(2번 이상 필요).".format(n)
+        text += " 그래서 늘릴지 줄일지 정하지 못했습니다."
     elif rule == "incremental_below_breakeven":
         text = "{} 추가로 쓴 광고비가 매출로 {}만 돌아왔습니다(증분 ROAS, 100% 미만).".format(times, pct_range(inc))
     elif rule == "revenue_kept_pace":
@@ -132,7 +138,7 @@ def change_facts(d):
             source = "이 캠페인이 과거에 예산을 {} {}번의 변동폭({})의 중앙값은 {}입니다.".format(
                 verb[2], len(basis), " · ".join(whole(v) for v in sorted(sizes)), whole(c["method_step"]))
         elif c["method"] == "exploration_step":
-            source = "과거에 같은 방향으로 예산을 바꾼 때 가운데 잴 수 있는 것이 없어, 시험할 때 쓰는 폭(10 · 20 · 30% 가운데 하나)으로 잡았습니다."
+            source = "과거에 같은 방향으로 예산을 바꾼 적 가운데 전후 매출을 비교할 수 있는 경우가 없어, 시험할 때 쓰는 폭(10 · 20 · 30% 가운데 하나)으로 잡았습니다."
         else:
             source = None
         limit = None
