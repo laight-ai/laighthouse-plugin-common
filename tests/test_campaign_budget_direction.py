@@ -1,4 +1,4 @@
-"""campaign-budget-direction 스킬: 저장된 get_campaign_budget_direction 응답으로 판정 문장 · 시험 읽는 법 · 보고서를 만드는지 검사한다.
+"""campaign-budget-direction 스킬: 저장된 get_campaign_budget_direction 응답을 손익분기 ROAS 와 견줘 2단계 판정 · 변경폭 · 시험 읽는 법 · 보고서를 만드는지 검사한다.
 
 기대값은 아래 픽스처에서 손으로 계산한 값이다(주석에 계산을 적었다).
 """
@@ -72,13 +72,6 @@ def change(direction, step, daily_cost, basis=(), method="exploration_step", cau
             "tried_daily_cost": tried, "limit": limit, "limit_daily_cost": limit_daily_cost, "cautions": list(cautions)}
 
 
-def raised(day, before, after):
-    """판정에 쓴 증액 사건 하나. 문장은 날짜와 앞뒤 하루 광고비만 읽는다."""
-    return {"change_date": day, "direction": "up", "before": window(day, day, before, 300_000.0),
-            "after": window(day, day, after, 450_000.0), "incremental_roas": {"value": 150.0, "low": 120.0, "high": 180.0},
-            "elasticity": {"value": 0.585, "low": 0.3, "high": 0.9}, "excluded": None}
-
-
 def save(tmp, tool_input, resp, n=1):
     """저장 훅이 남기는 모양 그대로 세션 폴더에 응답을 둔다."""
     folder = os.path.join(tmp, "laighthouse_mcp_responses", "s1")
@@ -116,266 +109,278 @@ def test_a_refusal_is_passed_on_as_an_error(tmp_path):
     assert err["response"] == refusal
 
 
-def test_increase_writes_the_page_and_the_reason_with_the_pooled_ranges(tmp_path):
+def save_fees(tmp, fees, fee_basis="net"):
+    """수수료율을 읽는 get_ad_performance 응답. 스크립트는 마지막으로 광고비를 쓴 달(2026-12)을 조회하라고 한다."""
+    folder = os.path.join(tmp, "laighthouse_mcp_responses", "s1")
+    with open(os.path.join(folder, "900.json"), "w", encoding="utf-8") as f:
+        json.dump({"tool_name": "mcp__laighthouse__get_ad_performance",
+                   "tool_input": {"brand_name": BRAND, "start_date": "2026-12-01", "end_date": "2026-12-14",
+                                  "time_grain": "month", "group_by": ["media"]}, "saved_at": time.time() + 900,
+                   "response": json.dumps({"fee_basis": fee_basis, "fees": fees}, ensure_ascii=False)}, f)
+
+
+def facts(tmp_path, resp, *args):
     tmp = str(tmp_path)
-    save(tmp, {"media": "메타"}, response())
-    out = run(tmp, "--media", "메타")
-    f = out["facts"]
-    assert f["verdict"] == {
-        "code": "increase", "label": "늘리는 쪽",
-        "reason": "광고비 수준이 바뀐 2번을 합치면 추가 광고비의 증분 ROAS가 120% ~ 180%로 100% 이상이고, "
-                  "매출이 광고비만큼 따라 늘었습니다(탄력성 0.90 ~ 1.30, 1에 닿음)."}
-    assert f["margin_line"] is None and f["exploration"] is None
+    save(tmp, {}, resp)
+    return run(tmp, "--no-fees", *args)["facts"]
+
+
+ABOVE = dict(inc=(550.0, 450.0, 700.0), recent_roas=500.0)   # 최근 ROAS도 증분 ROAS 범위도 400% 이상
+NEXT = ("가장 알맞은 금액이 아니라 다음 한 번의 변경폭입니다. 바꾼 뒤 14일이 지나면 결과를 다시 확인하고, "
+        "한 번 더 바꾸려면 앞 변경에서 28일을 띄웁니다. 그래야 변경마다 효과를 따로 잴 수 있습니다.")
+
+
+def test_recent_roas_below_the_breakeven_is_a_cut_without_reading_the_events(tmp_path):
+    # 최근 ROAS 250% < 400%. 하루 200,000 × 0.8 = 160,000. 250%는 손익분기의 절반(200%) 이상이라 기본 폭 20%.
+    f = facts(tmp_path, response(recent_roas=250.0))
+    v = f["verdict"]
+    assert (v["code"], v["rule"], v["label"]) == ("decrease", "below_breakeven", "줄이는 쪽")
+    assert v["step1"] == "최근 14일 ROAS가 250%로 손익분기 ROAS 400%에 못 미칩니다. 지금 쓰는 광고비가 이익을 남기지 못하고 있습니다."
+    assert v["step2"] == "1단계에서 손익분기를 넘지 못해 증액은 따지지 않습니다."
+    assert v["question"] is None and v["no_proposal"] == [] and f["exploration"] is None and f["keep"] is None
+    c = f["change"]
+    assert c["label"] == "하루 예산 20% 내리기"
+    assert c["plan"] == "하루 광고비를 최근 14일 평균 ₩200,000에서 ₩160,000으로 내려 씁니다."
+    assert c["source"] == "기본 폭인 20%로 잡았습니다." and c["next"] == NEXT
     assert f["events"] == {"usable": 2, "listed": 2, "excluded": {"앞뒤 구간에 광고비를 쓴 날이 10일 미만": 1}}
+
+
+def test_a_cut_far_below_the_breakeven_takes_the_large_step(tmp_path):
+    # 최근 ROAS 150% < 손익분기의 절반 200%. 200,000 × 0.7 = 140,000.
+    c = facts(tmp_path, response(recent_roas=150.0))["change"]
+    assert c["label"] == "하루 예산 30% 내리기" and "₩140,000으로 내려" in c["plan"]
+    assert c["source"] == "최근 ROAS(150%)가 손익분기 ROAS의 절반(200%)에도 못 미쳐 큰 폭인 30%로 잡았습니다."
+
+
+def test_a_below_breakeven_cut_says_when_the_past_raises_paid(tmp_path):
+    f = facts(tmp_path, response(inc=(550.0, 450.0, 700.0), recent_roas=250.0))
+    assert f["verdict"]["step2"].endswith(
+        "다만 광고비 수준이 바뀐 2번을 합치면 증분 ROAS는 450% ~ 700%로 손익분기 이상이었습니다. "
+        "두 결과가 엇갈리므로 최근 ROAS가 일시적으로 떨어진 것인지 먼저 확인하세요.")
+
+
+def test_an_incremental_range_above_the_breakeven_is_a_raise(tmp_path):
+    # 범위의 가장 낮은 값 450%는 손익분기의 1.5배(600%) 미만이라 기본 폭. 200,000 × 1.2 = 240,000.
+    f = facts(tmp_path, response(**ABOVE))
+    v = f["verdict"]
+    assert (v["code"], v["rule"], v["label"]) == ("increase", "incremental_above_breakeven", "늘리는 쪽")
+    assert v["step1"] == "최근 14일 ROAS가 500%로 손익분기 ROAS 400% 이상입니다."
+    assert v["step2"] == ("광고비 수준이 바뀐 2번을 합치면 추가로 쓴 광고비의 증분 ROAS가 450% ~ 700%로 손익분기 ROAS 400% 이상입니다. "
+                          "더 쓴 광고비도 이익을 남겼습니다.")
+    assert v["border"] is None and v["question"] is None
+    assert f["change"]["label"] == "하루 예산 20% 올리기"
+    assert f["change"]["plan"] == "하루 광고비를 최근 14일 평균 ₩200,000에서 ₩240,000으로 올려 씁니다."
+
+
+def test_a_raise_far_above_the_breakeven_takes_the_large_step(tmp_path):
+    # 범위의 가장 낮은 값 650% ≥ 600%. 200,000 × 1.3 = 260,000.
+    c = facts(tmp_path, response(inc=(800.0, 650.0, 900.0), recent_roas=500.0))["change"]
+    assert c["label"] == "하루 예산 30% 올리기" and "₩260,000으로 올려" in c["plan"]
+    assert c["source"] == "증분 ROAS 범위의 가장 낮은 값(650%)도 손익분기 ROAS의 1.5배(600%) 이상이라 큰 폭인 30%로 잡았습니다."
+
+
+def test_an_amount_never_run_at_keeps_the_step_and_warns(tmp_path):
+    # 도구가 써 본 수준을 주지 않으면 일별 광고비(200,000 · 150,000)의 평균 175,000을 쓴다. 240,000은 그보다 높다.
+    c = facts(tmp_path, response(**ABOVE))["change"]
+    assert c["cautions"] == ["바꾼 뒤 금액(₩240,000)은 조회 기간에 14일 평균으로 써 본 적 없는 수준입니다. 결과가 과거와 다를 수 있습니다."]
+    tried = change("increase", 0.2, 240_000.0, tried=300_000.0)
+    assert facts(tmp_path, response(changes=[tried], **ABOVE))["change"]["cautions"] == []
+
+
+def test_recent_roas_near_the_breakeven_is_marked_and_takes_the_small_step(tmp_path):
+    # 420%는 400%의 ±10%(360 ~ 440) 안. 200,000 × 1.1 = 220,000.
+    f = facts(tmp_path, response(inc=(550.0, 450.0, 700.0), recent_roas=420.0))
+    assert f["verdict"]["label"] == "늘리는 쪽 (경계)"
+    assert f["verdict"]["border"].startswith("최근 ROAS 420%가 손익분기 ROAS의 ±10%(360% ~ 440%) 안에 있는 「경계」입니다.")
+    assert f["change"]["label"] == "하루 예산 10% 올리기" and "₩220,000으로 올려" in f["change"]["plan"]
+    assert f["change"]["source"] == "최근 ROAS가 손익분기 ROAS 근처(경계)라 작은 폭인 10%로 잡았습니다."
+    assert facts(tmp_path, response(inc=(550.0, 450.0, 700.0), recent_roas=441.0))["verdict"]["border"] is None
+
+
+def test_a_value_just_under_the_breakeven_never_reads_as_reaching_it(tmp_path):
+    f = facts(tmp_path, response(recent_roas=399.6))
+    assert f["verdict"]["code"] == "decrease" and "ROAS가 399.6%로 손익분기 ROAS 400%에 못 미칩니다" in f["verdict"]["step1"]
+
+
+def test_an_incremental_range_below_the_breakeven_is_a_cut_that_asks(tmp_path):
+    f = facts(tmp_path, response(inc=(300.0, 250.0, 350.0), recent_roas=500.0))
+    v = f["verdict"]
+    assert (v["code"], v["rule"], v["label"]) == ("decrease", "incremental_below_breakeven", "줄이는 쪽")
+    assert v["step2"] == ("광고비 수준이 바뀐 2번을 합치면 추가로 쓴 광고비의 증분 ROAS가 250% ~ 350%로 손익분기 ROAS 400% 미만입니다. "
+                          "캠페인 전체로는 이익이 나지만, 과거에 추가로 쓴 광고비는 이익을 깎았습니다.")
+    assert v["question"].endswith("예산을 줄일까요, 유지할까요?")
+    assert f["change"]["label"] == "하루 예산 20% 내리기"
+
+
+def test_a_range_across_the_breakeven_proposes_the_test_read_at_the_breakeven(tmp_path):
+    # 하루 100,000 → 110,000, 기준 매출 300,000. 더 쓴 10,000원이 400%를 넘기려면 매출이 40,000원 늘어 340,000이어야 한다.
+    f = facts(tmp_path, response(inc=(400.0, 250.0, 600.0), recent_roas=500.0, exploration=explore("increase", 0.1, 100_000.0, 300_000.0)))
+    v = f["verdict"]
+    assert (v["code"], v["rule"], v["label"]) == ("explore_increase", "inconclusive", "판단 보류 — 늘려 보는 시험 제안")
+    assert v["step2"].endswith("증분 ROAS가 250% ~ 600%로 손익분기 ROAS 400%에 걸쳐 있어 방향을 정하지 못했습니다. 조금 늘려 보는 시험을 제안합니다.")
+    assert f["change"] is None and f["keep"] is None
+    x = f["exploration"]
+    assert x["label"] == "하루 예산 10% 올려 보기"
+    assert x["plan"] == "하루 광고비를 기준 수준(광고비를 쓴 최근 28일 평균) ₩100,000에서 ₩110,000로 21일 동안 올려 쓴 뒤, 같은 기간 원래대로 되돌려 비교합니다."
+    assert x["reading"] == ("시험 기간 하루 평균 매출이 ₩340,000 이상이면 올린 예산이 낫고, 그보다 적으면 원래 예산이 낫습니다. "
+                            "더 쓴 광고비가 손익분기 ROAS 400%를 넘기는 매출입니다. 비교 기준인 원래 수준의 하루 평균 매출은 ₩300,000입니다.")
+
+
+def test_too_few_changes_proposes_a_test_from_the_recent_level_when_the_tool_gave_none(tmp_path):
+    # 도구의 시험안이 줄이는 쪽이면 쓰지 않는다. 최근 하루 200,000 × 1.2 = 240,000, 매출 200,000 × 500% = 1,000,000.
+    # 더 쓴 40,000원이 400%를 넘기려면 160,000원이 늘어 1,160,000이어야 한다.
+    f = facts(tmp_path, response(usable=1, inc=None, el=None, recent_roas=500.0, exploration=explore("decrease", 0.2, 100_000.0, 50_000.0)))
+    assert f["verdict"]["rule"] == "too_few_events"
+    assert f["verdict"]["step2"] == ("하루 광고비가 바뀌기 전과 후의 매출을 비교할 수 있는 경우가 1번뿐이라(2번 이상 필요), "
+                                     "광고비를 더 쓰면 매출이 얼마나 느는지 판단할 수 없습니다. 조금 늘려 보는 시험을 제안합니다.")
+    x = f["exploration"]
+    assert x["label"] == "하루 예산 20% 올려 보기"
+    assert x["plan"].startswith("하루 광고비를 기준 수준(최근 14일 평균) ₩200,000에서 ₩240,000로 28일 동안 올려 쓴 뒤")
+    assert x["reading"].startswith("시험 기간 하루 평균 매출이 ₩1,160,000 이상이면 올린 예산이 낫고")
+
+
+def test_no_change_in_the_period_says_so(tmp_path):
+    d = response(usable=0, inc=None, el=None, recent_roas=500.0)
+    d["events"] = d["events"][1:]
+    assert facts(tmp_path, d)["verdict"]["step2"].startswith("하루 광고비가 뚜렷하게 바뀐 적이 1번 있지만 전후 매출을 비교할 수 있는 경우가 없어, ")
+    d["events"] = []
+    assert facts(tmp_path, d)["verdict"]["step2"].startswith("조회 기간에 하루 광고비가 뚜렷하게 바뀐 적이 없어, ")
+
+
+def test_revenue_too_noisy_to_test_keeps_the_budget_instead(tmp_path):
+    noisy = explore("increase", 0.3, 100_000.0, 300_000.0, ["noisy_revenue"], 140, 28)
+    f = facts(tmp_path, response(inc=(400.0, 250.0, 600.0), recent_roas=500.0, exploration=noisy))
+    assert f["verdict"]["label"] == "판단 보류 — 지금 예산 유지"
+    assert f["verdict"]["step2"].endswith("방향을 정하지 못했습니다. 지금 예산을 유지하는 쪽을 제안합니다.")
+    assert f["exploration"] is None and f["change"] is None
+    assert f["keep"] == {"label": "지금 예산 유지하기", "plan": "하루 광고비를 지금 수준인 ₩200,000로 유지하세요.",
+                         "source": "하루 매출의 오르내림이 커서, 예산을 올려 시험해도 28일 안에는 효과가 있었는지 가려내기 어렵습니다.",
+                         "next": "14일이 지난 뒤 다시 확인하세요."}
+
+
+def test_the_breakeven_is_assumed_until_the_user_names_one(tmp_path):
+    f = facts(tmp_path, response(recent_roas=250.0))
+    assert f["breakeven"]["roas"] == "400%" and f["breakeven"]["assumed"] is True
+    assert f["breakeven"]["line"].startswith("광고주의 비용 구조를 알 수 없어 공헌이익률을 25%로 가정했습니다. 이 경우 ROAS가 400% 이상이어야 손익분기를 넘깁니다.")
+    assert "캠페인 유형을 구분하지 않고 손익분기 ROAS 400%를 똑같이 적용했습니다" in f["breakeven"]["scope_note"]
+    # 같은 응답이 손익분기 200%에서는 늘리는 쪽이다: 최근 250% ≥ 200%, 증분 범위 250 ~ 350% ≥ 200%.
+    named = facts(tmp_path, response(inc=(300.0, 250.0, 350.0), recent_roas=250.0), "--breakeven-roas", "200")
+    assert named["verdict"]["code"] == "increase"
+    assert named["breakeven"] == {**named["breakeven"], "roas": "200%", "assumed": False, "line": "손익분기 ROAS는 말씀하신 200%로 계산했습니다."}
+    margin = facts(tmp_path, response(inc=(300.0, 250.0, 350.0), recent_roas=250.0), "--margin", "50")
+    assert margin["verdict"]["code"] == "increase"
+    assert margin["breakeven"]["line"] == "말씀하신 공헌이익률 50%에 따라 손익분기 ROAS를 200%로 계산했습니다(100 ÷ 50)."
+
+
+def test_net_amounts_are_read_gross_with_the_fee_of_the_last_spend_month(tmp_path):
+    tmp = str(tmp_path)
+    # Net 응답: 하루 200,000, 최근 ROAS 625%, 증분 750% (625 ~ 1,000). 마크업 25%면 Gross ÷ Net = 1.25.
+    # Gross: 하루 250,000, 최근 ROAS 500%, 증분 범위 500 ~ 800% → 늘리는 쪽, 기본 폭. 250,000 × 1.2 = 300,000(Net 200,000 → 240,000).
+    save(tmp, {}, response(inc=(750.0, 625.0, 1000.0), recent_roas=625.0))
+    assert run(tmp)["missing"] == [{"tool": "get_ad_performance", "brand_name": BRAND, "start_date": "2026-12-01",
+                                    "end_date": "2026-12-14", "time_grain": "month", "group_by": ["media"]}]
+    save_fees(tmp, [{"media": "메타", "month": "2026-12", "fee_mode": "markup", "rate": 25.0}])
+    f = run(tmp)["facts"]
+    assert f["verdict"]["step1"] == "최근 14일 ROAS가 500%로 손익분기 ROAS 400% 이상입니다."
+    assert "증분 ROAS가 500% ~ 800%로" in f["verdict"]["step2"]
+    assert f["change"]["plan"] == ("하루 광고비를 최근 14일 평균 ₩250,000에서 ₩300,000으로 올려 씁니다. "
+                                   "수수료를 뺀 Net 금액으로는 ₩200,000에서 ₩240,000입니다. 매체에 예산을 설정할 때는 이 금액을 쓰세요.")
+    assert f["fee"] == {"basis": "Gross(대행 수수료 포함)", "warning": False,
+                        "line": "대행 수수료를 포함한 Gross 광고비로 계산했습니다(2026-12 기준 마크업 25%). 이 수수료율을 전체 기간에 똑같이 적용했습니다."}
+    assert f["campaign"]["fee_basis"] == "Gross(대행 수수료 포함)"
+    # 커미션 20%도 Gross ÷ Net = 1 ÷ (1 − 0.2) = 1.25 다.
+    save_fees(tmp, [{"media": "메타", "month": "2026-12", "fee_mode": "commission", "rate": 20.0}])
+    f = run(tmp)["facts"]
+    assert f["current"]["recent_daily_cost"] == "₩250,000" and "커미션 20%" in f["fee"]["line"]
+
+
+def test_without_a_fee_for_the_media_it_stays_net_and_warns(tmp_path):
+    tmp = str(tmp_path)
+    save(tmp, {}, response(**ABOVE))
+    save_fees(tmp, [{"media": "구글", "month": "2026-12", "fee_mode": "markup", "rate": 25.0}])
+    f = run(tmp)["facts"]
     assert f["current"]["recent_daily_cost"] == "₩200,000"
+    assert f["fee"]["basis"] == "Net(대행 수수료 제외)" and f["fee"]["warning"] is True
+    assert f["fee"]["line"].startswith("⚠️ 이 매체에 설정된 대행 수수료가 없어 수수료를 뺀 Net 광고비로 계산했습니다.")
+
+
+def test_amounts_the_tool_already_gave_gross_are_not_called_net(tmp_path):
+    d = response(**ABOVE)
+    d["campaign"]["fee_basis"] = "gross"
+    f = facts(tmp_path, d)
+    assert f["fee"] == {"basis": "Gross(대행 수수료 포함)", "warning": False, "line": "대행 수수료를 포함한 Gross 광고비로 계산했습니다."}
+    assert f["current"]["recent_daily_cost"] == "₩200,000"
+
+
+def test_brand_search_gets_a_verdict_but_no_change(tmp_path):
+    d = response(**ABOVE)
+    d["campaign"]["media"] = "네이버 BRS"
+    f = facts(tmp_path, d)
+    assert f["verdict"]["label"] == "늘리는 쪽" and f["change"] is None and f["verdict"]["border"] is None
+    (line,) = f["verdict"]["no_proposal"]
+    assert line.startswith("브랜드 검색은 계약한 금액으로 운영하는 정액제 광고라 계약 기간 중에는 예산을 늘리거나 줄일 수 없습니다.")
+
+
+def test_a_campaign_not_running_gets_the_level_to_restart_at(tmp_path):
+    # 조회 마지막 날 2026-12-14, 마지막으로 광고비를 쓴 날 2026-11-30: 14일 동안 쓰지 않았다.
+    d = response(recent_roas=250.0)
+    d["campaign"]["last_spend_date"] = "2026-11-30"
+    f = facts(tmp_path, d)
+    assert f["change"] is None and f["verdict"]["label"] == "줄이는 쪽"
+    assert f["verdict"]["step1"] == "마지막으로 집행한 14일 ROAS가 250%로 손익분기 ROAS 400%에 못 미칩니다. 당시 쓴 광고비가 이익을 남기지 못했습니다."
+    assert f["verdict"]["no_proposal"] == [
+        "현재 집행하지 않는 캠페인입니다(마지막으로 광고비를 쓴 날 2026-11-30). 위 판정은 마지막으로 집행한 기간의 실적으로 낸 참고용입니다. "
+        "다시 집행한다면 마지막 집행 수준인 하루 ₩200,000보다 낮게 시작하고, 14일이 지난 뒤 다시 확인해 늘릴지 줄일지 정하세요."]
+    d["campaign"]["last_spend_date"] = "2026-12-01"
+    assert facts(tmp_path, d)["verdict"]["no_proposal"] == []
+
+
+def test_fewer_than_14_spend_days_is_too_early_to_judge(tmp_path):
+    d = response(**ABOVE)
+    d["campaign"]["spend_days"] = 13
+    f = facts(tmp_path, d)
+    assert f["verdict"]["label"] == "아직 판단하기 이릅니다" and f["change"] is None
+    assert f["verdict"]["no_proposal"][0].startswith("아직 판단하기 이릅니다. 조회 기간에 광고비를 쓴 날이 13일뿐이고(14일 이상 필요)")
+    d["campaign"]["spend_days"] = 14
+    assert facts(tmp_path, d)["verdict"]["label"] == "늘리는 쪽"
+
+
+def test_roas_under_one_percent_points_at_conversion_tracking(tmp_path):
+    f = facts(tmp_path, response(recent_roas=0.5))
+    assert f["change"] is None
+    assert f["verdict"]["no_proposal"][0].startswith("ROAS가 1%도 되지 않아 매출이 제대로 잡히지 않는 것으로 보입니다.")
+
+
+def test_the_page_shows_both_steps_the_notes_and_the_events(tmp_path):
+    tmp = str(tmp_path)
+    save(tmp, {"media": "메타"}, response(inc=(300.0, 250.0, 350.0), recent_roas=500.0))
+    out = run(tmp, "--media", "메타", "--no-fees")
     assert out["out"] == os.path.join(tmp, "Downloads", "laighthouse-reports",
                                       "방향브랜드_budget-direction_메타_봄_기획전_2025-01-01_2026-12-14.html")
     with open(out["out"], encoding="utf-8") as fh:
         page = fh.read()
+    assert "<span class='tag down'>줄이는 쪽</span>" in page and "<h2>판정</h2></div>" in page
+    assert "1단계 · 지금 손익분기를 넘는가" in page and "2단계 · 더 쓴 광고비도 손익분기를 넘는가" in page
+    assert "<h2>감안할 점</h2>" in page and "공헌이익률을 25%로 가정했습니다" in page and "예산을 줄일까요, 유지할까요?" in page
     # 사건 표: 늘린 사건은 「늘림」, 하루 광고비 앞 → 뒤, 뺀 사건은 이유
     assert "<td class=l>늘림</td><td>₩100,000 → ₩200,000</td>" in page
     assert "<td class=l>줄임</td>" in page and "판정에 씀" in page
-    assert "<h2>판정</h2></div>" in page  # 판정 기준 설명은 싣지 않는다
     assert '"events": [{"n": 1, "day": "2026-03-01", "used": true' in page
     # 월별 값은 표로만 남고 차트에는 그리지 않는다
     assert "<summary>월별 표</summary>" in page and '"monthly"' not in page and "월별 경로" not in page
     assert 'const SEASONS = {winter:["겨울","--s-w"],transition:["환절기","--s-mid"],summer:["여름","--s-s"]};' in page
 
 
-def test_margin_line_splits_at_the_low_and_high_of_the_incremental_range(tmp_path):
-    tmp = str(tmp_path)
-    save(tmp, {}, response("depends_on_margin", "profitable_but_diminishing", inc=(200.0, 140.0, 260.0), el=(0.6, 0.4, 0.8)))
-    f = run(tmp)["facts"]
-    assert f["verdict"]["label"] == "마진에 따라 다름"
-    assert f["margin_line"].startswith("브랜드의 손익분기 ROAS(마진으로 본전이 되는 ROAS)가 140%보다 낮으면 늘리는 쪽, 260%보다 높으면 줄이는 쪽입니다.")
-
-
-def test_decrease_keeps_one_decimal_when_rounding_would_reach_100(tmp_path):
-    tmp = str(tmp_path)
-    save(tmp, {}, response("decrease", "incremental_below_breakeven", inc=(60.0, 20.4, 99.6)))
-    assert run(tmp)["facts"]["verdict"]["reason"] == (
-        "광고비 수준이 바뀐 2번을 합치면 추가로 쓴 광고비가 매출로 20% ~ 99.6%만 돌아왔습니다(증분 ROAS, 100% 미만).")
-
-
-def test_values_at_the_thresholds_never_read_as_the_other_side(tmp_path):
-    tmp = str(tmp_path)
-    # 도구는 반올림 전 값으로 판정하고 ROAS는 소수 한 자리, 탄력성은 셋째 자리로 보낸다. 99.96은 100.0으로 오므로
-    # 「100%」로 쓰면 "100%로 100% 미만"이 된다. 1.0으로 온 탄력성(0.9996)도 같다.
-    save(tmp, {}, response("depends_on_margin", "profitable_but_diminishing", inc=(150.0, 100.0, 180.0),
-                           el=(0.7, 0.4, 0.996)))
-    assert run(tmp)["facts"]["verdict"]["reason"].endswith(
-        "증분 ROAS가 약 100% ~ 180%로 100% 이상이지만, 매출은 광고비보다 덜 늘었습니다(탄력성 0.40 ~ 0.996, 1 미만).")
-    save(tmp, {}, response("explore_decrease", "inconclusive", inc=(130.0, 70.0, 190.0), el=(0.7, 0.4, 1.0),
-                           recent_roas=100.0, exploration=explore("decrease", 0.1, 100_000.0, 99_960.0)), n=2)
-    reason = run(tmp)["facts"]["verdict"]["reason"]
-    assert reason.endswith("최근 14일 ROAS가 약 100%로 100% 미만이라 줄여 보는 쪽을 제안합니다.")
-    save(tmp, {}, response("depends_on_margin", "profitable_but_diminishing", inc=(150.0, 110.0, 180.0),
-                           el=(0.7, 0.4, 1.0)), n=3)
-    assert "(탄력성 0.40 ~ 약 1, 1 미만)" in run(tmp)["facts"]["verdict"]["reason"]
-
-
 def test_metric_arguments_pick_the_response_and_go_into_the_missing_call(tmp_path):
     tmp = str(tmp_path)
-    save(tmp, {"cost_metric": "광고비"}, response())
-    assert "facts" in run(tmp, "--cost-metric", "광고비")
-    assert run(tmp, "--cost-metric", "광고비", "--revenue-metric", "매출_AB")["missing"] == [
-        {"tool": "get_campaign_budget_direction", "brand_name": BRAND, "campaign_name": CAMPAIGN,
-         "cost_metric": "광고비", "revenue_metric": "매출_AB"}]
-
-
-def test_a_raise_test_above_100_roas_has_a_margin_band(tmp_path):
-    tmp = str(tmp_path)
-    # 하루 100,000 → 110,000. 손익분기 매출 300,000 + 10,000 = 310,000, 비례 매출 300,000 × 1.1 = 330,000
-    save(tmp, {}, response("explore_increase", "inconclusive", inc=(130.0, 70.0, 190.0),
-                           exploration=explore("increase", 0.1, 100_000.0, 300_000.0)))
-    f = run(tmp)["facts"]
-    assert f["verdict"]["reason"] == ("광고비 수준이 바뀐 2번을 합치면 증분 ROAS가 70% ~ 190%로 100%에 걸쳐 있어 방향을 정하지 못했습니다. "
-                                      "최근 14일 ROAS가 250%로 100% 이상이라 늘려 보는 쪽을 제안합니다.")
-    x = f["exploration"]
-    assert x["label"] == "하루 예산 10% 올려 보기"
-    assert x["plan"] == ("하루 광고비를 기준 수준(광고비를 쓴 최근 28일 평균) ₩100,000에서 ₩110,000로 21일 동안 올려 쓴 뒤, "
-                         "같은 기간 원래대로 되돌려 비교합니다.")
-    assert x["reading"] == ("시험 기간 하루 평균 매출이 ₩310,000 미만이면 원래 예산이 낫고, ₩330,000 이상이면 올린 예산이 낫습니다. "
-                            "그 사이면 마진에 따라 다릅니다. 비교 기준인 같은 28일의 하루 평균 매출은 ₩300,000입니다.")
-    assert x["cautions"] == []
-
-
-def test_a_cut_test_below_100_roas_is_read_at_the_break_even_alone(tmp_path):
-    tmp = str(tmp_path)
-    # 하루 100,000 → 80,000, 매출 50,000. 손익분기 매출 50,000 − 20,000 = 30,000, 비례 매출 50,000 × 0.8 = 40,000.
-    # 30,000보다 많으면 줄인 20,000원이 매출 20,000원 미만을 잃은 것(증분 ROAS 100% 미만)이라 줄인 예산,
-    # 30,000 이하면 증분 ROAS 100% 이상이고 매출이 40% 넘게 줄어 탄력성도 1 이상이라 원래 예산이다.
-    save(tmp, {}, response("explore_decrease", "too_few_events", usable=1, inc=None, el=None, recent_roas=50.0,
-                           exploration=explore("decrease", 0.2, 100_000.0, 50_000.0, ["noisy_revenue"], 140, 28)))
-    f = run(tmp)["facts"]
-    assert f["verdict"]["reason"] == ("하루 광고비가 바뀌기 전과 후의 매출을 비교할 수 있는 경우가 1번뿐입니다(2번 이상 필요). 그래서 늘릴지 줄일지 정하지 못했습니다. "
-                                      "최근 14일 ROAS가 50%로 100% 미만이라 줄여 보는 쪽을 제안합니다.")
-    x = f["exploration"]
-    assert x["label"] == "하루 예산 20% 내려 보기"
-    assert x["reading"].startswith("시험 기간 하루 평균 매출이 ₩30,000보다 많으면 줄인 예산이 낫고, 그 이하면 원래 예산이 낫습니다.")
-    assert x["cautions"] == ["이 캠페인은 하루 매출의 오르내림이 커서, 이 폭의 차이를 가려내려면 140일쯤 필요합니다. "
-                             "28일 시험으로는 결론이 나지 않을 가능성이 큽니다."]
-
-
-def test_a_cut_test_above_100_roas_has_a_margin_band(tmp_path):
-    tmp = str(tmp_path)
-    # 하루 100,000 → 90,000, 매출 300,000. 손익분기 매출 300,000 − 10,000 = 290,000, 비례 매출 270,000
-    save(tmp, {}, response("explore_decrease", "too_few_events", usable=0, inc=None, el=None,
-                           exploration=explore("decrease", 0.1, 100_000.0, 300_000.0)))
-    assert run(tmp)["facts"]["exploration"]["reading"].startswith(
-        "시험 기간 하루 평균 매출이 ₩290,000보다 많으면 줄인 예산이 낫고, ₩270,000 이하면 원래 예산이 낫습니다. 그 사이면 마진에 따라 다릅니다.")
-
-
-def test_a_cut_that_saves_more_than_all_the_revenue_needs_no_reading(tmp_path):
-    tmp = str(tmp_path)
-    # 하루 100,000 → 70,000이면 30,000을 아낀다. 매출 20,000을 모두 잃어도 그보다 적다(손익분기 매출 −10,000).
-    save(tmp, {}, response("explore_decrease", "too_few_events", usable=0, inc=None, el=None, recent_roas=20.0,
-                           exploration=explore("decrease", 0.3, 100_000.0, 20_000.0)))
-    assert run(tmp)["facts"]["exploration"]["reading"] == (
-        "하루 평균 매출 ₩20,000을 모두 잃더라도 아끼는 광고비 ₩30,000보다 적으므로, 매출만 보면 시험 결과와 상관없이 줄인 예산이 낫습니다.")
-
-
-def test_a_cut_that_saves_exactly_the_revenue_is_still_read_by_revenue(tmp_path):
-    tmp = str(tmp_path)
-    save(tmp, {}, response("explore_decrease", "too_few_events", usable=0, inc=None, el=None, recent_roas=30.0,
-                           exploration=explore("decrease", 0.3, 100_000.0, 30_000.0)))
-    assert run(tmp)["facts"]["exploration"]["reading"].startswith("시험 기간 하루 평균 매출이 ₩0보다 많으면 줄인 예산이 낫고,")
-
-
-def test_a_campaign_without_recent_revenue_is_not_read_by_revenue(tmp_path):
-    tmp = str(tmp_path)
-    save(tmp, {}, response("explore_decrease", "too_few_events", usable=0, inc=None, el=None, recent_roas=0.0,
-                           exploration=explore("decrease", 0.3, 325_142.0, 0.0, ["noisy_revenue"], None, 28)))
-    x = run(tmp)["facts"]["exploration"]
-    assert x["reading"] == ("최근 28일에 잡힌 매출이 없어 시험 결과를 매출로 읽을 수 없습니다. 매출이 목표인 캠페인이면 전환이 제대로 측정되는지부터 확인하고, "
-                            "인지도처럼 매출이 목표가 아닌 캠페인이면 이 제안을 쓰지 마세요.")
-    assert x["cautions"] == []
-
-
-def test_a_change_names_the_past_sizes_their_median_and_the_untried_level(tmp_path):
-    tmp = str(tmp_path)
-    # 과거 증액 82% · 130% · 538%의 중앙값 130%. 지금 200,000에서 460,000, 써 본 최고 수준 300,000을 넘지만 한도(500,000) 안이다.
-    resp = response(changes=[change("increase", 1.3, 460_000.0, ["2026-01-05", "2026-03-01", "2026-05-01"], "median_past_change",
-                                    ["beyond_tried_level"], limit_daily_cost=500_000.0)])
-    resp["events"] = [raised("2026-01-05", 100_000.0, 638_000.0), raised("2026-03-01", 100_000.0, 182_000.0),
-                      raised("2026-05-01", 100_000.0, 230_000.0)]
-    save(tmp, {}, resp)
-    out = run(tmp)
-    (item,) = out["facts"]["change"]["items"]
-    assert item == {
-        "label": "하루 예산 130% 올리기",
-        "plan": "하루 광고비를 최근 14일 평균 ₩200,000에서 ₩460,000으로 올려 씁니다.",
-        "source": "이 캠페인이 과거에 예산을 올린 3번의 변동폭(82% · 130% · 538%)의 중앙값은 130%입니다.",
-        "limit": None,
-        "cautions": ["바꾼 뒤 금액(₩460,000)은 조회 기간에 14일 평균으로 써 본 적 없는 수준입니다. 결과가 과거와 다를 수 있습니다."]}
-    with open(out["out"], encoding="utf-8") as fh:
-        page = fh.read()
-    assert all(t in page for t in ("다음 변경폭", item["label"], item["plan"], item["source"], item["cautions"][0]))
-
-
-def test_a_change_held_back_says_what_the_past_size_would_reach_and_where_it_stops(tmp_path):
-    tmp = str(tmp_path)
-    # 과거 증액은 100,000 → 200,000 한 번(100%). 지금 200,000에서 그대로면 400,000인데 써 본 최고 수준이 250,000이고,
-    # 읽을 수 있는 가장 작은 폭이 20%라 250,000 × 1.2 = 300,000에서 멈춘다. 지금에서 50% 올리는 것이다.
-    save(tmp, {}, response(changes=[change("increase", 0.5, 300_000.0, ["2026-03-01"], "median_past_change",
-                                           ["step_limited", "beyond_tried_level"], method_step=1.0, tried=250_000.0,
-                                           limit_daily_cost=300_000.0)]))
-    out = run(tmp)
-    (item,) = out["facts"]["change"]["items"]
-    assert item["label"] == "하루 예산 50% 올리기"
-    assert item["plan"] == "하루 광고비를 최근 14일 평균 ₩200,000에서 ₩300,000으로 올려 씁니다."
-    assert item["source"] == "이 캠페인이 과거에 예산을 올린 것은 2026-03-01 한 번이고, 그때 폭이 100%였습니다."
-    assert item["limit"] == ("그 폭대로면 ₩400,000이지만, 14일 평균으로 써 본 가장 높은 수준은 ₩250,000입니다. 써 본 적 없는 금액대로는 "
-                             "14일 안에 결과를 읽을 수 있는 가장 작은 폭(20%)만 더 나가도록 ₩300,000까지만 올립니다.")
-    assert item["cautions"] == [], "the limit sentence already says the amount is untried"
-    with open(out["out"], encoding="utf-8") as fh:
-        assert item["limit"] in fh.read()
-
-
-def test_a_cut_held_back_stops_above_the_lowest_level_tried(tmp_path):
-    tmp = str(tmp_path)
-    # 지금 200,000에서 60% 내리면 80,000. 써 본 최저 수준 150,000에서 20% 아래인 120,000에서 멈춘다(40% 내림).
-    save(tmp, {}, response("decrease", "incremental_below_breakeven", inc=(60.0, 20.0, 90.0),
-                           changes=[change("decrease", 0.4, 120_000.0, cautions=["step_limited", "beyond_tried_level"],
-                                           method_step=0.6, tried=150_000.0, limit_daily_cost=120_000.0)]))
-    (item,) = run(tmp)["facts"]["change"]["items"]
-    assert item["label"] == "하루 예산 40% 내리기"
-    assert item["limit"] == ("그 폭대로면 ₩80,000이지만, 14일 평균으로 써 본 가장 낮은 수준은 ₩150,000입니다. 써 본 적 없는 금액대로는 "
-                             "14일 안에 결과를 읽을 수 있는 가장 작은 폭(20%)만 더 나가도록 ₩120,000까지만 내립니다.")
-
-
-def test_a_change_held_by_the_tail_step_says_how_far_past_the_level_tried_it_goes(tmp_path):
-    tmp = str(tmp_path)
-    # 올릴 때: 지금 200,000에서 100% 올리면 400,000. 써 본 최고 수준 240,000의 4/3배인 320,000에서 멈춘다(60% 올림).
-    save(tmp, {}, response(changes=[change("increase", 0.6, 320_000.0, cautions=["step_limited", "beyond_tried_level"],
-                                           method_step=1.0, tried=240_000.0, limit="tail_step_beyond_tried",
-                                           limit_daily_cost=320_000.0)]))
-    (item,) = run(tmp)["facts"]["change"]["items"]
-    assert item["label"] == "하루 예산 60% 올리기"
-    assert item["limit"] == ("그 폭대로면 ₩400,000이지만, 14일 평균으로 써 본 가장 높은 수준은 ₩240,000입니다. 써 본 적 없는 금액대로는 "
-                             "한 번에 그 수준에서 33%까지만 벗어나도록 ₩320,000까지만 올립니다.")
-    # 내릴 때: 60% 내리면 80,000. 써 본 최저 수준 160,000의 3/4배인 120,000에서 멈춘다(40% 내림).
-    save(tmp, {}, response("decrease", "incremental_below_breakeven", inc=(60.0, 20.0, 90.0),
-                           changes=[change("decrease", 0.4, 120_000.0, cautions=["step_limited", "beyond_tried_level"],
-                                           method_step=0.6, tried=160_000.0, limit="tail_step_beyond_tried",
-                                           limit_daily_cost=120_000.0)]), n=2)
-    (item,) = run(tmp)["facts"]["change"]["items"]
-    assert item["limit"] == ("그 폭대로면 ₩80,000이지만, 14일 평균으로 써 본 가장 낮은 수준은 ₩160,000입니다. 써 본 적 없는 금액대로는 "
-                             "한 번에 그 수준에서 25%까지만 벗어나도록 ₩120,000까지만 내립니다.")
-
-
-def test_a_margin_verdict_gives_one_change_for_each_direction(tmp_path):
-    tmp = str(tmp_path)
-    save(tmp, {}, response("depends_on_margin", "profitable_but_diminishing", inc=(200.0, 140.0, 260.0), el=(0.6, 0.4, 0.8),
-                           changes=[change("increase", 0.1, 220_000.0), change("decrease", 0.2, 160_000.0, tried=100_000.0)]))
-    up, down = run(tmp)["facts"]["change"]["items"]
-    assert (up["label"], down["label"]) == ("하루 예산 10% 올리기", "하루 예산 20% 내리기")
-    assert down["plan"] == "하루 광고비를 최근 14일 평균 ₩200,000에서 ₩160,000으로 내려 씁니다."
-    assert down["source"].startswith("과거에 같은 방향으로 예산을 바꾼 적 가운데 전후 매출을 비교할 수 있는 경우가 없어")
-    assert (down["limit"], down["cautions"]) == (None, [])
-
-
-def test_a_method_or_limit_the_script_does_not_know_still_gives_the_amounts(tmp_path):
-    tmp = str(tmp_path)
-    save(tmp, {}, response(changes=[change("increase", 0.15, 230_000.0, method="some_new_method")]))
-    (item,) = run(tmp)["facts"]["change"]["items"]
-    assert item["label"] == "하루 예산 15% 올리기" and item["source"] is None
-    save(tmp, {}, response(changes=[change("increase", 0.5, 300_000.0, method="some_new_method", cautions=["step_limited"],
-                                           method_step=1.0, tried=250_000.0, limit="some_new_limit",
-                                           limit_daily_cost=300_000.0)]), n=2)
-    (item,) = run(tmp)["facts"]["change"]["items"]
-    assert item["limit"] == "그 폭대로면 ₩400,000이지만, 14일 평균으로 써 본 가장 높은 수준(₩250,000)을 벗어나는 금액대라 ₩300,000까지만 올립니다."
-
-
-def test_an_undecided_verdict_has_no_change(tmp_path):
-    tmp = str(tmp_path)
-    save(tmp, {}, response("explore_increase", "inconclusive", inc=(130.0, 70.0, 190.0),
-                           exploration=explore("increase", 0.1, 100_000.0, 300_000.0)))
-    out = run(tmp)
-    assert out["facts"]["change"] is None
-    with open(out["out"], encoding="utf-8") as fh:
-        assert "다음 변경폭" not in fh.read()
+    save(tmp, {}, response())
+    assert run(tmp, "--cost-metric", "spending", "--no-fees")["missing"] == [
+        {"tool": "get_campaign_budget_direction", "brand_name": BRAND, "campaign_name": CAMPAIGN, "cost_metric": "spending"}]
+    save(tmp, {"cost_metric": "spending"}, response(), n=2)
+    assert "facts" in run(tmp, "--cost-metric", "spending", "--no-fees")
 
 
 def test_one_pass_of_a_season_says_the_season_cannot_be_compared(tmp_path):
-    tmp = str(tmp_path)
-    save(tmp, {}, response(winters=1, summers=2))
-    s = run(tmp)["facts"]["seasons"]
-    assert s["comparable"] is False and s["note"].startswith("이 기간에 겨울이 1번, 여름이 2번 들어 있습니다.")
-    save(tmp, {}, response(winters=2, summers=2), n=2)
-    s = run(tmp)["facts"]["seasons"]
-    assert s["comparable"] is True and s["note"] is None
-
-
-def test_no_comparable_change_says_whether_spend_ever_changed(tmp_path):
-    tmp = str(tmp_path)
-    d = response("explore_decrease", "too_few_events", usable=0, inc=None, el=None, recent_roas=50.0,
-                 exploration=explore("decrease", 0.2, 100_000.0, 50_000.0))
-    d["events"] = d["events"][1:]
-    save(tmp, {}, d)
-    assert run(tmp)["facts"]["verdict"]["reason"].startswith(
-        "하루 광고비가 뚜렷하게 바뀐 적이 1번 있지만, 바뀌기 전과 후의 매출을 비교할 수 있는 경우가 없습니다. 그래서 늘릴지 줄일지 정하지 못했습니다.")
-    d["events"] = []
-    save(tmp, {}, d)
-    assert run(tmp)["facts"]["verdict"]["reason"].startswith(
-        "조회 기간에 하루 광고비가 뚜렷하게 바뀐 적이 없어, 예산을 바꾸면 매출이 어떻게 달라지는지 비교할 수 없습니다. 그래서 늘릴지 줄일지 정하지 못했습니다.")
+    f = facts(tmp_path, response(winters=1, summers=2))
+    assert f["seasons"]["comparable"] is False and f["seasons"]["note"].startswith("이 기간에 겨울이 1번, 여름이 2번 들어 있습니다.")
+    assert facts(tmp_path, response())["seasons"]["note"] is None

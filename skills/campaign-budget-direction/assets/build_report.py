@@ -186,6 +186,8 @@ def to_gross(d, k):
 
 def fee_facts(basis, k, fee):
     """광고비 기준 설명. 수수료를 넣지 못했으면 warning 이 true 다."""
+    if fee is None and basis == "gross":   # 도구가 이미 Gross 로 준 금액이다
+        return {"basis": "Gross(대행 수수료 포함)", "warning": False, "line": "대행 수수료를 포함한 Gross 광고비로 계산했습니다."}
     if fee is None:
         return {"basis": "Net(대행 수수료 제외)", "warning": True, "line":
                 "⚠️ 이 매체에 설정된 대행 수수료가 없어 수수료를 뺀 Net 광고비로 계산했습니다. 실제로 대행 수수료를 내고 있다면 ROAS가 실제보다 높게 보이고, "
@@ -329,8 +331,8 @@ def change_facts(d, c, k):
                 d["current"]["recent_spend_days"], won(c["current_daily_cost"]), won(c["daily_cost"]), verb[1])
             + net_text(k, c["current_daily_cost"], c["daily_cost"]),
             "source": c["source"], "cautions": cautions,
-            "next": "가장 알맞은 금액이 아니라 다음 한 번의 변경폭입니다. 바꾼 뒤 14일 동안은 그대로 두고, "
-                    "14일이 지나면 결과를 다시 확인해 그때 또 바꿀 수 있습니다."}
+            "next": "가장 알맞은 금액이 아니라 다음 한 번의 변경폭입니다. 바꾼 뒤 14일이 지나면 결과를 다시 확인하고, "
+                    "한 번 더 바꾸려면 앞 변경에서 28일을 띄웁니다. 그래야 변경마다 효과를 따로 잴 수 있습니다."}
 
 
 def keep_facts(d, x, k):
@@ -391,8 +393,8 @@ def facts(d, a, k=1.0, fee=None, basis="net"):
     excluded = {}
     for e in ev:
         if e["excluded"]:
-            label = EXCLUDED.get(e["excluded"], e["excluded"])
-            excluded[label] = excluded.get(label, 0) + 1
+            why = EXCLUDED.get(e["excluded"], e["excluded"])
+            excluded[why] = excluded.get(why, 0) + 1
     return {
         "campaign": {"brand": c["brand"], "media": c["media"], "campaign_name": c["campaign_name"],
                      "period": "{} ~ {}".format(c["start_date"], c["end_date"]), "spend_days": c["spend_days"],
