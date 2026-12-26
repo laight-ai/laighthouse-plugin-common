@@ -13,6 +13,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 KIT = os.path.join(HERE, "..", "shared", "assets")
 sys.path[:0] = [os.path.normpath(os.path.join(KIT, "external_context")), os.path.normpath(KIT)]
 
+import blog_trend  # noqa: E402
 import buzz  # noqa: E402
 import page  # noqa: E402
 import range_report  # noqa: E402
@@ -89,6 +90,20 @@ def test_topic_clusters_keep_brand_titles_and_group_topics():
     got = __import__("range_report").topic_clusters(docs, "현대카드", 10)
     assert [(g["same_topic"], g["link"]) for g in got][0] == (2, "https://x/1"), got
     assert all("현대카드" in g["title"] for g in got) and len(got) == 3, got
+
+
+def test_blog_spike_posts_prefer_title_matches_over_newer_summary_matches():
+    def doc(i, title, day):
+        return buzz.Doc("현대카드", f"https://x/{i}", title, True, date(2026, 10, day), None, f"blogger{i}")
+
+    docs = [
+        doc(1, "현대카드 혜택 정리", 20),
+        doc(2, "제주 호텔 후기", 21),      # 요약에만 검색어가 있다
+        doc(3, "부산 맛집", 22),
+        doc(4, "현대카드 발급 후기", 19),
+    ]
+    got = blog_trend.pick_posts(docs, ["현대카드"], 3)
+    assert [g["link"] for g in got] == ["https://x/1", "https://x/4", "https://x/3"], got
 
 
 def _spec(labels):
