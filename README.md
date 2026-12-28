@@ -4,9 +4,9 @@
 
 | 플러그인 레포 | 플러그인 폴더 |
 |---|---|
-| laighthouse-plugin | `plugins/laighthouse-analytics-prod`, `laighthouse-analytics-gpt`(훅만) |
+| laighthouse-plugin | `plugins/laighthouse-analytics-prod`, `laighthouse-analytics-gpt`(훅·아이콘) |
 | laighthouse-plugin-agency | `plugins/laighthouse-agency` |
-| laighthouse-plugin-external | 레포 루트(`gpt/`는 `gpt/sync_from_claude.py`가 루트에서 다시 만든다) |
+| laighthouse-plugin-external | 레포 루트(`gpt/`는 `gpt/sync_from_claude.py`가 루트에서 다시 만들고, 아이콘만 `gpt/assets`로 바로 받는다) |
 
 플러그인은 설치될 때 자기 폴더만 복사되고, Cowork는 스킬 폴더를 하나씩 따로 올립니다. 그래서 공통 파일은
 각 플러그인 안에 사본으로 들어가야 합니다. 이 레포가 원본이고, 플러그인 쪽 사본은 손으로 고치지 않습니다.
@@ -30,6 +30,7 @@
 | `skills/overall-summary`, `skills/overall-summary-*/SKILL.md` | agency·external |
 | `shared/references/mcp-tools.md`, `shared/references/pivot-table.md` | agency·external(analytics의 mcp-tools.md는 내용이 달라 따로 둡니다) |
 | `shared/assets/report_kit.py`·`report_kit.css`·`fees.py`·`fees_legacy.py`·`saved_responses.py` — overall-summary가 쓰는 킷 | agency·external(analytics의 report_kit은 다른 라이브러리라 따로 둡니다) |
+| `assets/logo.png`·`composer-icon.png` — ChatGPT 플러그인 아이콘(목록용·입력창용). GPT판 폴더의 `.codex-plugin/plugin.json`이 `interface.logo`·`composerIcon`으로 가리킨다. 작게 보여도 읽히도록 심볼 선을 원본보다 굵게 했다 | analytics·external의 GPT판 |
 | `hooks/capture_change_raw.py` — 변경 이력 응답 캡처 훅(`capture_ad_performance.py`의 함수를 쓴다) | agency·external |
 
 플러그인이 어느 파일을 가져가는지는 각 플러그인 레포의 `common.json`이 정합니다.
