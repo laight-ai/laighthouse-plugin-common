@@ -30,7 +30,7 @@
 | `skills/overall-summary`, `skills/overall-summary-*/SKILL.md` | agency·external |
 | `shared/references/mcp-tools.md`, `shared/references/pivot-table.md` | agency·external(analytics의 mcp-tools.md는 내용이 달라 따로 둡니다) |
 | `shared/assets/report_kit.py`·`report_kit.css`·`fees.py`·`fees_legacy.py`·`saved_responses.py` — overall-summary가 쓰는 킷 | agency·external(analytics의 report_kit은 다른 라이브러리라 따로 둡니다) |
-| `assets/logo.png`·`composer-icon.png` — ChatGPT 플러그인 아이콘(목록용·입력창용). GPT판 폴더의 `.codex-plugin/plugin.json`이 `interface.logo`·`composerIcon`으로 가리킨다. 작게 보여도 읽히도록 심볼 선을 원본보다 굵게 했다 | analytics·external의 GPT판 |
+| `assets/logo.png`·`composer-icon.png` — ChatGPT 플러그인 아이콘(목록용·입력창용). GPT판 폴더의 `.codex-plugin/plugin.json`이 `interface.logo`·`composerIcon`으로 가리킨다. 흰 배경에 심볼 원본을 색·굵기 그대로 둔다 | analytics·external의 GPT판 |
 | `hooks/capture_change_raw.py` — 변경 이력 응답 캡처 훅(`capture_ad_performance.py`의 함수를 쓴다) | agency·external |
 
 플러그인이 어느 파일을 가져가는지는 각 플러그인 레포의 `common.json`이 정합니다.
