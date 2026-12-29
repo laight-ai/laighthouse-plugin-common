@@ -136,7 +136,7 @@ C. 트리거 추가 및 게시
 | 보고서 생성 | 일간 · 주간 · MTD · 월간 · 소재 보고서(HTML). 종류는 플러그인마다 다르고, 없는 플러그인도 있다 | `/daily-report` 등 |
 | 외부 요인 분석 | 네이버 검색량 · 뉴스 · 블로그 언급, 날씨와 광고 성과 | `/naver-search` · `/naver-news` · `/naver-blog` · `/weather-impact` |
 | 광고 소재 미리보기 | Meta · Google Ads 광고의 미리보기 링크 표 (일부 플러그인) | `/ad-preview-links` |
-| Owned Media 분석 | TikTok · YouTube · Instagram · Facebook 중 한 매체의 오가닉 지표 목록 (일부 플러그인) | `/owned-media-metrics` |
+| Owned Media 분석 | TikTok · YouTube · Instagram · Facebook 중 한 매체의 오가닉 지표 목록 (일부 플러그인). 브랜드명 대신 매체를 붙인다 | `/owned-media-metrics instagram` |
 | 예산 · 목표 입력 | 미디어 믹스 엑셀의 월 예산과 목표를 읽어 입력. 승인 화면에서 **이대로 저장**을 눌러야 저장된다 | `/mix-upload` |
 | 광고 예산 최적화 제안 | 다음 달 매체별 예산 계획, 캠페인별 예산 방향 제안 | `/nextmonth-budget-planning` · `/campaign-budget-direction` |
 

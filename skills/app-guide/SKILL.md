@@ -20,7 +20,7 @@ metadata:
 | 파일 업로드 규칙(필수 컬럼, 파일 정리, 기간, 기타 연결, 오류, 문의) | `references/data-upload.md` |
 | 프로모션 캘린더, 월 목표·목표 지표, 수수료(Net/Gross)·고급 설정, 월간 미디어믹스 | `references/performance.md` |
 | 데이터 연동 방식 선택, MCP 연동 방법(Claude·ChatGPT·Copilot 연결), MCP 기능 안내(적재하는 데이터·요청 예시·Skill), Slack·Teams 알림 | `references/integrations.md` |
-| 멤버 초대, 팀, 권한, 승인함, 변경 이력, 광고주·브랜드 구조 | `references/organization.md` |
+| 멤버 초대, 팀, 권한, 승인함, 변경 이력, 광고주·브랜드 구조, 조직 이름 바꾸기 | `references/organization.md` |
 | 자주 막히는 상황 | `references/faq.md` |
 
 ## 답변 원칙
