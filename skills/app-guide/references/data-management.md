@@ -1,4 +1,6 @@
-# 데이터 관리
+# 데이터 연동
+
+예전 메뉴에서는 이 영역의 이름이 **데이터 관리**다.
 
 ## 매체 API 연동 — /m/media
 
@@ -6,12 +8,13 @@ API로 자동 수집하는 매체를 연결하는 화면.
 
 - 상단 필터 탭: 전체 · 광고 매체 · 소셜 채널 및 온드 미디어 · 트래커/MMP · 판매자 어드민 · POS, 그리고 매체 이름 검색창
 - 연결할 수 있는 매체
-  - 광고 매체: Google Ads, Meta Ads, TikTok Ads, Kakao Moment, Kakao 키워드광고, Criteo, 네이버 검색 광고, 네이버 GFA
-  - 소셜 채널 및 온드 미디어: TikTok Organic, 네이버 검색량·뉴스·블로그
+  - 광고 매체: Google Ads, Meta Ads, TikTok Ads, Kakao Moment, Kakao 키워드광고, Criteo, DV360, LinkedIn Ads, X Ads, 네이버 검색 광고, 네이버 GFA. 브랜드에 따라 Toss Ads도 보인다
+  - 소셜 채널 및 온드 미디어: Facebook Organic, Instagram Organic, YouTube Organic, TikTok Organic, 네이버 검색량·뉴스·블로그
   - 트래커/MMP: Google Analytics, Airbridge
   - 판매자 어드민: Coupang Wing
   - POS: Toss Place
-- 위 목록에 없는 매체는 API로 연결할 수 없다. [데이터 관리] > 데이터 수동 업로드로 올리거나 support@laight.ai 로 문의한다.
+- **Coupang Ads** 카드는 **준비 중**이다. 쿠팡 애즈는 데이터 수동 업로드로 올린다.
+- 위 목록에 없는 매체는 API로 연결할 수 없다. [데이터 연동] > 데이터 수동 업로드로 올리거나 support@laight.ai 로 문의한다.
 - 하단 **다른 방식으로 연결된 계정**: 파일 업로드·담당자 연동으로 연결했거나 직접 추가한 계정. 여기서 연결 이름을 바꾸거나 해제할 수 있다. 단 직접 추가한 데이터 출처는 해제할 수 없다.
 
 ### 연결 방법
@@ -20,8 +23,8 @@ API로 자동 수집하는 매체를 연결하는 화면.
 
 | 방식 | 매체 | 순서 |
 |---|---|---|
-| **계정 로그인** | Google Ads, Meta Ads, TikTok Ads, Kakao Moment, Kakao 키워드광고, Criteo, Google Analytics, TikTok Organic | 계정 로그인 → 계정 선택 → 완료 |
-| **API 키 입력** | 네이버 검색 광고(CUSTOMER_ID·API 키·비밀키), Airbridge(앱 이름·API 토큰), Coupang Wing(업체코드·Access Key·Secret Key) | 키 입력 → 완료 |
+| **계정 로그인** | Google Ads, Meta Ads, TikTok Ads, Kakao Moment, Kakao 키워드광고, Criteo, DV360, LinkedIn Ads, X Ads, Google Analytics, Facebook Organic, Instagram Organic, YouTube Organic, TikTok Organic | 계정 로그인 → 계정 선택 → 완료 |
+| **API 키 입력** | 네이버 검색 광고(CUSTOMER_ID·액세스라이선스·비밀키), Toss Ads(Client ID·Client Secret), Airbridge(앱 이름·API 토큰), Coupang Wing(업체코드·Access Key·Secret Key) | 키 입력 → 완료 |
 | **키워드 설정** | 네이버 검색량·뉴스·블로그 | 카드를 누르면 키워드 설정 화면이 열린다. 자사·경쟁사 키워드를 넣는다 |
 | **담당자 설정** | 네이버 GFA, Toss Place | 카드를 누르면 "자동 연동은 당사 담당자가 직접 설정합니다" 안내가 뜬다. support@laight.ai 로 문의한다 |
 
@@ -41,11 +44,11 @@ API가 없는 매체의 성과 파일을 올리는 화면.
 - 필터 탭: 전체 · 광고 매체 · 판매자 어드민 · 기타 연결
 - 화면은 위에서부터 광고 매체 → 판매자 어드민 → 기타 연결 → 자동 연동 지원 매체 순서로 묶여 있다.
 - 업로드할 수 있는 매체
-  - 광고 매체: 네이버 GFA 디스플레이, 네이버 GFA 애드부스트, 쿠팡 애즈, 넷플릭스, 아파트너, 타겟픽, 티빙, 블라인드
+  - 광고 매체: 네이버 GFA 디스플레이, 네이버 GFA 애드부스트, 쿠팡 애즈, 넷플릭스, 아파트너, 타겟픽, 티빙, 블라인드, 쿠팡플레이, 네이버 NOSP, 기타
   - 판매자 어드민: 네이버 비즈어드바이저
   - 자동 연동 지원 매체: Google Ads, Meta Ads, TikTok Ads, Kakao Moment, Kakao 키워드광고, 네이버 검색 광고. 업로드는 가능하지만 API 연동을 권장하며, 수동 업로드는 불가피할 때만 쓴다.
-- **기타 연결**: 브랜드 전용으로 만들어 둔 업로드 항목이다(예: "기타(메타)", "기타(네이버GFA)"). 대행사 통합 Rawdata처럼 표준 양식이 아닌 데이터는 여기에 올린다.
-- 위 목록에 없는 매체(예: Naver NOSP, CTV, SMR)는 표준 카드가 없다. 브랜드 전용 **기타 연결** 항목으로 올리고, 항목이 없으면 support@laight.ai 로 요청한다.
+- **기타 연결**: 브랜드 전용으로 만들어 둔 업로드 항목이다(예: "기타(메타)", "기타(네이버GFA)"). 대행사 통합 Rawdata처럼 표준 양식이 아닌 데이터는 여기에 올린다. 광고 매체 묶음에 있는 **기타** 카드와는 다르다.
+- 위 목록에 없는 매체(예: CTV, SMR)는 표준 카드가 없다. 브랜드 전용 **기타 연결** 항목으로 올리고, 항목이 없으면 support@laight.ai 로 요청한다.
 
 ### 매체 카드를 누르면 나오는 창
 
@@ -75,7 +78,7 @@ API가 없는 매체의 성과 파일을 올리는 화면.
 - 기간: 30일 · 90일 · 1년. 30일·90일은 1칸 = 1일, 1년은 1칸 = 1주(월–일)
 - 색 범례: 수집됨 · 수집됨(이날 데이터 없음) · 미수집 · 오류
 - 매체마다 수집 방식(자동 연동 / 파일 업로드)이 표시된다.
-- 오른쪽 **수집 알림**: "미업로드"(파일 업로드 매체가 일정 기간 안 올라옴), "수집 지연"(API 매체의 어제 데이터가 아직 안 들어옴) 등을 알려 준다.
+- 아래쪽 **수집 알림**: 수집되지 않은 날짜가 있으면 **미수집**, 수집하다 오류가 나면 **오류** 배지로 매체와 날짜를 알려 준다. 30일 · 90일 보기에서 미수집 칸에 마우스를 올리면 파일 업로드 매체는 "업로드된 파일이 없습니다", API 매체는 "자동 수집된 데이터가 없습니다"로 구분된다.
 
 보고서 수치가 비어 보이면 가장 먼저 여기서 확인한다.
 
