@@ -1,5 +1,5 @@
 <!-- 근거: laighthouse-elt connectors/instagram/capability_manifest.yaml · connector.py, 2026-12-03 origin/dev 기준. 수집 필드가 바뀌면 이 문서도 고친다 -->
-<!-- 지표 뜻의 근거(공식 문서, 2026-12-30 확인): developers.facebook.com/docs/instagram-platform/api-reference/instagram-user/insights · /docs/instagram-platform/reference/instagram-media/insights · /docs/instagram-platform/reference/instagram-media. 릴스 시청 시간의 밀리초 단위는 공식 문서에 없고 수집 명세가 근거다. 팔로우 수·언팔로우 수는 팔로우 구분(follow_type)을 넣어 받아야 나뉘는데 수집은 아직 구분 없이 요청한다 -->
+<!-- 지표 뜻의 근거(공식 문서, 2026-12-30 확인): developers.facebook.com/docs/instagram-platform/api-reference/instagram-user/insights · /docs/instagram-platform/reference/instagram-media/insights · /docs/instagram-platform/reference/instagram-media. 릴스 시청 시간의 밀리초 단위는 공식 문서에 없고 수집 명세가 근거다. 팔로우·언팔로우 수는 수집이 팔로우 구분(follow_type) 없이 요청해 받는 값 하나이며, 둘의 합인지는 공식 문서에 없다 -->
 <!-- 출력 시작 -->
 **Instagram 오가닉 지표**
 
@@ -9,7 +9,7 @@
 
 | 묶음 | 수집 방식 | 값 |
 |---|---|---|
-| 계정 일별 지표 | 일별 값(그날 하루 값, 날짜끼리 더할 수 있음) | 조회수 · 팔로우 수(수집 준비 중) · 언팔로우 수(수집 준비 중) · 프로필 연락처 클릭 수 · 상호작용 수 |
+| 계정 일별 지표 | 일별 값(그날 하루 값, 날짜끼리 더할 수 있음) | 조회수 · 팔로우·언팔로우 수 · 프로필 연락처 클릭 수 · 상호작용 수 |
 | | 일별 중복 제외 계정 수(더하지 않음) | 도달 계정 수 · 반응한 계정 수 |
 | 계정 프로필 | 수집 시점 값(팔로워 수는 누적) | 사용자 이름 · 계정 이름 · 팔로워 수 · 팔로잉 수 · 게시물 수 |
 | 게시물 | 게시물별 게시 이후 누적값(최근 90일 안에 올린 피드·릴스, 스토리 제외) | 설명 · 게시 시각 · 게시물 유형(이미지·영상·여러 장) · 피드·릴스 구분 · 게시물 링크 · 도달 계정 수 · 조회수 · 좋아요 수 · 댓글 수 · 공유 수 · 저장 수 · 상호작용 수 · 게시물에 보이는 좋아요 수 · 게시물에 보이는 댓글 수 |
@@ -19,8 +19,7 @@
 
 | 지표 | 설명 |
 |---|---|
-| 팔로우 수 | 팔로워가 100명 이상인 계정만 제공 |
-| 언팔로우 수 | 팔로워가 100명 이상인 계정만 제공. Instagram을 떠난 계정도 포함 |
+| 팔로우·언팔로우 수 | 팔로우와 언팔로우를 나누지 않고 Instagram이 하나로 주는 값. 팔로워가 100명 이상인 계정만 제공 |
 | 프로필 연락처 클릭 수 | 프로필의 주소·통화·이메일·문자 버튼을 누른 횟수 |
 | 상호작용 수(계정 일별 지표) | 게시물·스토리·릴스·영상·라이브에서 생긴 좋아요·저장·댓글·공유·답장 같은 행동의 합. 광고로 띄운 콘텐츠에서 생긴 것도 포함 |
 | 도달 계정 수(계정 일별 지표) | 내 콘텐츠를 한 번 이상 본 계정 수. 같은 계정이 여러 번 봐도 한 번으로 셈. 광고로 본 계정도 포함 |
